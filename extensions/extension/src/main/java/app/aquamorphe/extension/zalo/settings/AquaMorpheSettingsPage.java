@@ -28,6 +28,7 @@ import app.aquamorphe.extension.zalo.messages.MessagesTab;
 import app.aquamorphe.extension.zalo.shared.ZaloEnv;
 import app.aquamorphe.extension.zalo.ui.LiquidGlassNavBar;
 import app.aquamorphe.extension.zalo.ui.ZaloUi;
+import app.aquamorphe.extension.zalo.update.PatchUpdateChecker;
 
 /**
  * Adds a single native-styled "AquaMorphe Settings" preference entry inside Zalo's Settings
@@ -48,6 +49,11 @@ public final class AquaMorpheSettingsPage {
     static final int FEATURE_VIDEO_ADS = 1 << 7;
     static final int FEATURE_LIQUID_GLASS_NAV_BAR = 1 << 8;
     static final int FEATURE_ORIGINAL_PHOTOS = 1 << 9;
+    static final int FEATURE_TYPING_INDICATOR = 1 << 10;
+    static final int FEATURE_CALL_CONFIRMATION = 1 << 11;
+    static final int FEATURE_HIDE_TABS = 1 << 12;
+    static final int FEATURE_DISABLE_UPDATE_POPUPS = 1 << 13;
+    static final int FEATURE_PATCH_UPDATES = 1 << 14;
 
     static void attach(View root, View anchor, int feature) {
         try {
@@ -320,10 +326,12 @@ public final class AquaMorpheSettingsPage {
 
         boolean onlineVisible = (features & FEATURE_ONLINE_STATUS) != 0 && OnlineStatus.isOnlinePatchAvailable();
         boolean hasPrivacy = onlineVisible
-            || (features & (FEATURE_READ_RECEIPTS | FEATURE_CONVERSATION_PROTECTION | FEATURE_RECALLED_MESSAGES)) != 0;
-        boolean hasChatMedia = (features & (FEATURE_REACTION | FEATURE_ORIGINAL_PHOTOS)) != 0;
+            || (features & (FEATURE_READ_RECEIPTS | FEATURE_TYPING_INDICATOR
+                | FEATURE_CONVERSATION_PROTECTION | FEATURE_RECALLED_MESSAGES)) != 0;
+        boolean hasChatMedia = (features & (FEATURE_CALL_CONFIRMATION | FEATURE_REACTION | FEATURE_ORIGINAL_PHOTOS)) != 0;
         boolean hasAds = (features & (FEATURE_FEED_ADS | FEATURE_VIDEO_ADS | FEATURE_MESSAGE_ADS)) != 0;
-        boolean hasAppearance = (features & FEATURE_LIQUID_GLASS_NAV_BAR) != 0;
+        boolean hasAppearance = (features & (FEATURE_LIQUID_GLASS_NAV_BAR | FEATURE_HIDE_TABS)) != 0;
+        boolean hasUpdates = (features & (FEATURE_DISABLE_UPDATE_POPUPS | FEATURE_PATCH_UPDATES)) != 0;
 
         boolean firstGroup = true;
 
@@ -398,6 +406,19 @@ public final class AquaMorpheSettingsPage {
                 markAsReadItem[0].setVisibility(hideRead ? View.VISIBLE : View.GONE);
             }
 
+            if ((features & FEATURE_TYPING_INDICATOR) != 0) {
+                String typingLabel = vietnamese ? "Ẩn trạng thái đang soạn tin..." : "Hide typing indicator";
+                ZaloUi.toggleRow(
+                    list, context, typingLabel, "edit_text",
+                    prefs.getBoolean(
+                        AquaMorphePrefs.HIDE_TYPING_INDICATOR,
+                        AquaMorphePrefs.DEFAULT_HIDE_TYPING_INDICATOR
+                    ),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.HIDE_TYPING_INDICATOR, checked).apply()
+                );
+            }
+
             if ((features & FEATURE_CONVERSATION_PROTECTION) != 0) {
                 String protectionLabel = vietnamese ? "Gỡ giới hạn hội thoại được bảo vệ" : "Bypass conversation protection";
                 ZaloUi.toggleRow(
@@ -425,6 +446,21 @@ public final class AquaMorpheSettingsPage {
         if (hasChatMedia) {
             ZaloUi.addGroup(list, context, vietnamese ? "Trò chuyện & Ảnh" : "Chat & Media", darkMode, !firstGroup);
             firstGroup = false;
+
+            if ((features & FEATURE_CALL_CONFIRMATION) != 0) {
+                String callConfirmLabel = vietnamese
+                    ? "Xác nhận trước khi gọi thoại / video"
+                    : "Confirm before voice / video calls";
+                ZaloUi.toggleRow(
+                    list, context, callConfirmLabel, "call",
+                    prefs.getBoolean(
+                        AquaMorphePrefs.CONFIRM_BEFORE_CALLING,
+                        AquaMorphePrefs.DEFAULT_CONFIRM_BEFORE_CALLING
+                    ),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.CONFIRM_BEFORE_CALLING, checked).apply()
+                );
+            }
 
             if ((features & FEATURE_REACTION) != 0) {
                 String reactionLabel = vietnamese ? "Mở khóa biểu tượng cảm xúc" : "Unlock reaction icons";
@@ -490,16 +526,101 @@ public final class AquaMorpheSettingsPage {
 
         if (hasAppearance) {
             ZaloUi.addGroup(list, context, vietnamese ? "Giao diện" : "Appearance", darkMode, !firstGroup);
-            String liquidGlassLabel = vietnamese ? "Thanh điều hướng kính lỏng" : "Liquid Glass navigation bar";
-            ZaloUi.toggleRow(
-                list, context, liquidGlassLabel, "magic_stick",
-                prefs.getBoolean(AquaMorphePrefs.LIQUID_GLASS_NAV_BAR, AquaMorphePrefs.DEFAULT_LIQUID_GLASS_NAV_BAR),
-                darkMode, nativeTitle,
-                (button, checked) -> {
-                    prefs.edit().putBoolean(AquaMorphePrefs.LIQUID_GLASS_NAV_BAR, checked).apply();
-                    LiquidGlassNavBar.refreshAll();
-                }
-            );
+            firstGroup = false;
+
+            if ((features & FEATURE_LIQUID_GLASS_NAV_BAR) != 0) {
+                String liquidGlassLabel = vietnamese ? "Thanh điều hướng kính lỏng" : "Liquid Glass navigation bar";
+                ZaloUi.toggleRow(
+                    list, context, liquidGlassLabel, "magic_stick",
+                    prefs.getBoolean(AquaMorphePrefs.LIQUID_GLASS_NAV_BAR, AquaMorphePrefs.DEFAULT_LIQUID_GLASS_NAV_BAR),
+                    darkMode, nativeTitle,
+                    (button, checked) -> {
+                        prefs.edit().putBoolean(AquaMorphePrefs.LIQUID_GLASS_NAV_BAR, checked).apply();
+                        LiquidGlassNavBar.refreshAll();
+                    }
+                );
+            }
+
+            if ((features & FEATURE_HIDE_TABS) != 0) {
+                String restartHint = vietnamese
+                    ? "Khởi động lại Zalo để áp dụng thay đổi tab"
+                    : "Restart Zalo to apply tab changes";
+
+                String hideDiscoveryLabel = vietnamese ? "Ẩn tab Khám phá" : "Hide Discovery tab";
+                ZaloUi.toggleRow(
+                    list, context, hideDiscoveryLabel, "hide",
+                    prefs.getBoolean(AquaMorphePrefs.HIDE_DISCOVERY_TAB, AquaMorphePrefs.DEFAULT_HIDE_DISCOVERY_TAB),
+                    darkMode, nativeTitle,
+                    (button, checked) -> {
+                        prefs.edit().putBoolean(AquaMorphePrefs.HIDE_DISCOVERY_TAB, checked).apply();
+                        Toast.makeText(context, restartHint, Toast.LENGTH_SHORT).show();
+                    }
+                );
+
+                String hideVideoLabel = vietnamese ? "Ẩn tab Zalo Video" : "Hide Zalo Video tab";
+                ZaloUi.toggleRow(
+                    list, context, hideVideoLabel, "video",
+                    prefs.getBoolean(AquaMorphePrefs.HIDE_VIDEO_TAB, AquaMorphePrefs.DEFAULT_HIDE_VIDEO_TAB),
+                    darkMode, nativeTitle,
+                    (button, checked) -> {
+                        prefs.edit().putBoolean(AquaMorphePrefs.HIDE_VIDEO_TAB, checked).apply();
+                        Toast.makeText(context, restartHint, Toast.LENGTH_SHORT).show();
+                    }
+                );
+
+                String hideTimelineLabel = vietnamese ? "Ẩn tab Nhật ký" : "Hide Timeline tab";
+                ZaloUi.toggleRow(
+                    list, context, hideTimelineLabel, "clock_1",
+                    prefs.getBoolean(AquaMorphePrefs.HIDE_TIMELINE_TAB, AquaMorphePrefs.DEFAULT_HIDE_TIMELINE_TAB),
+                    darkMode, nativeTitle,
+                    (button, checked) -> {
+                        prefs.edit().putBoolean(AquaMorphePrefs.HIDE_TIMELINE_TAB, checked).apply();
+                        Toast.makeText(context, restartHint, Toast.LENGTH_SHORT).show();
+                    }
+                );
+            }
+        }
+
+        if (hasUpdates) {
+            ZaloUi.addGroup(list, context, vietnamese ? "Cập nhật & Tiện ích" : "Updates & Utilities", darkMode, !firstGroup);
+
+            if ((features & FEATURE_DISABLE_UPDATE_POPUPS) != 0) {
+                String disableUpdatesLabel = vietnamese
+                    ? "Chặn popup nhắc cập nhật Zalo"
+                    : "Disable Zalo update popups";
+                ZaloUi.toggleRow(
+                    list, context, disableUpdatesLabel, "ban",
+                    prefs.getBoolean(
+                        AquaMorphePrefs.DISABLE_UPDATE_POPUPS,
+                        AquaMorphePrefs.DEFAULT_DISABLE_UPDATE_POPUPS
+                    ),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.DISABLE_UPDATE_POPUPS, checked).apply()
+                );
+            }
+
+            if ((features & FEATURE_PATCH_UPDATES) != 0) {
+                String autoCheckLabel = vietnamese
+                    ? "Thông báo khi có bản patch mới"
+                    : "Notify when a new patch is available";
+                ZaloUi.toggleRow(
+                    list, context, autoCheckLabel, "notif",
+                    prefs.getBoolean(
+                        AquaMorphePrefs.CHECK_PATCH_UPDATES,
+                        AquaMorphePrefs.DEFAULT_CHECK_PATCH_UPDATES
+                    ),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.CHECK_PATCH_UPDATES, checked).apply()
+                );
+
+                String version = PatchUpdateChecker.currentVersion();
+                String versionSuffix = version.isEmpty() ? "" : " (v" + version + ")";
+                String checkNowLabel = (vietnamese ? "Kiểm tra bản patch mới" : "Check for patch updates") + versionSuffix;
+                ZaloUi.navigationRow(
+                    list, context, checkNowLabel, "download", darkMode, nativeTitle,
+                    view -> PatchUpdateChecker.checkNow(view.getContext())
+                );
+            }
         }
 
         ZaloUi.trimGroupDividers(list);

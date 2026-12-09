@@ -3,6 +3,7 @@ package app.aquamorphe.extension.zalo.chat;
 import android.content.Context;
 
 import app.aquamorphe.extension.zalo.settings.AquaMorphePrefs;
+import app.aquamorphe.extension.zalo.shared.ZaloEnv;
 
 /** Simple on/off chat options read by the chat patches. */
 @SuppressWarnings("unused")
@@ -34,6 +35,23 @@ public final class ChatOptions {
             context,
             AquaMorphePrefs.UNLOCK_ORIGINAL_PHOTOS,
             AquaMorphePrefs.DEFAULT_UNLOCK_ORIGINAL_PHOTOS
+        );
+    }
+
+    public static boolean isTypingIndicatorHidden() {
+        return AquaMorphePrefs.bool(
+            ZaloEnv.appContext(),
+            AquaMorphePrefs.HIDE_TYPING_INDICATOR,
+            AquaMorphePrefs.DEFAULT_HIDE_TYPING_INDICATOR
+        );
+    }
+
+    public static boolean isCallConfirmationEnabled(Context context) {
+        Context resolved = context != null ? context : ZaloEnv.appContext();
+        return AquaMorphePrefs.bool(
+            resolved,
+            AquaMorphePrefs.CONFIRM_BEFORE_CALLING,
+            AquaMorphePrefs.DEFAULT_CONFIRM_BEFORE_CALLING
         );
     }
 }

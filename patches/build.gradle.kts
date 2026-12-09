@@ -43,6 +43,32 @@ animalsniffer {
 }
 
 tasks {
+    val generatedPatchVersionDir = layout.buildDirectory.dir("generated/source/patchVersion/kotlin")
+    val generatePatchVersion = register("generatePatchVersion") {
+        val versionString = project.version.toString()
+        inputs.property("patchVersion", versionString)
+        outputs.dir(generatedPatchVersionDir)
+
+        doLast {
+            val outFile = generatedPatchVersionDir.get()
+                .file("app/aquamorphe/patches/shared/PatchVersion.kt").asFile
+            outFile.parentFile.mkdirs()
+            outFile.writeText(
+                """
+                package app.aquamorphe.patches.shared
+
+                internal const val PATCHES_VERSION: String = "$versionString"
+                """.trimIndent() + "\n"
+            )
+        }
+    }
+
+    sourceSets["main"].kotlin.srcDir(generatedPatchVersionDir)
+
+    named("compileKotlin") {
+        dependsOn(generatePatchVersion)
+    }
+
     val patchesFile = jar.flatMap { it.archiveFile }
 
     register<JavaExec>("generatePatchesList") {

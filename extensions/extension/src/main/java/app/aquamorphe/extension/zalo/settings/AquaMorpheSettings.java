@@ -49,4 +49,24 @@ public final class AquaMorpheSettings {
     public static void attachOriginalPhotos(View root, View anchor) {
         AquaMorpheSettingsPage.attach(root, anchor, AquaMorpheSettingsPage.FEATURE_ORIGINAL_PHOTOS);
     }
+
+    public static void attachTypingIndicator(View root, View anchor) {
+        AquaMorpheSettingsPage.attach(root, anchor, AquaMorpheSettingsPage.FEATURE_TYPING_INDICATOR);
+    }
+
+    public static void attachCallConfirmation(View root, View anchor) {
+        AquaMorpheSettingsPage.attach(root, anchor, AquaMorpheSettingsPage.FEATURE_CALL_CONFIRMATION);
+    }
+
+    public static void attachHideTabs(View root, View anchor) {
+        AquaMorpheSettingsPage.attach(root, anchor, AquaMorpheSettingsPage.FEATURE_HIDE_TABS);
+    }
+
+    public static void attachDisableUpdatePopups(View root, View anchor) {
+        AquaMorpheSettingsPage.attach(root, anchor, AquaMorpheSettingsPage.FEATURE_DISABLE_UPDATE_POPUPS);
+    }
+
+    public static void attachPatchUpdates(View root, View anchor) {
+        AquaMorpheSettingsPage.attach(root, anchor, AquaMorpheSettingsPage.FEATURE_PATCH_UPDATES);
+    }
 }
