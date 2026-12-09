@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-09T07:39:22",
-  "description": "## [1.2.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.1.0...v1.2.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Zalo:** Unlock sending original quality photos ([d19e674](https://github.com/anhtuan1402/aquamorphe/commit/d19e674e7a1861484559e1abd4d441a6159630d1))\n\n### 🐛 Bug Fixes\n\n* **Zalo:** Resolve language field dynamically to fix Settings freeze on 26.12.01 ([7592904](https://github.com/anhtuan1402/aquamorphe/commit/75929042c0fe86a164e233f350b9cf3bac8666fc))",
-  "download_url": "https://github.com/anhtuan1402/aquamorphe/releases/download/v1.2.0/patches-1.2.0.mpp",
+  "created_at": "2026-12-09T07:57:30",
+  "description": "## [1.3.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.2.0...v1.3.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Zalo:** Intercept offline batch recalls and draw clear recalled badge beside sent time ([d7724b7](https://github.com/anhtuan1402/aquamorphe/commit/d7724b71d5ad6c65753da496ea32e7525f1dc426))\n* **Zalo:** Redesign Liquid Glass navigation bar with vibrant refraction and crystal lens ([3197858](https://github.com/anhtuan1402/aquamorphe/commit/319785839358a08489ea7b178e656607049a65fb))\n* **Zalo:** Show single AquaMorphe Settings entry opening a dedicated settings screen ([230f5b7](https://github.com/anhtuan1402/aquamorphe/commit/230f5b72940a873fe982567dde1bcd4b3bee6a9e))",
+  "download_url": "https://github.com/anhtuan1402/aquamorphe/releases/download/v1.3.0/patches-1.3.0.mpp",
   "signature_download_url": "",
-  "version": "1.2.0"
+  "version": "1.3.0"
 }
