@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-09T07:57:30",
-  "description": "## [1.3.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.2.0...v1.3.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Zalo:** Intercept offline batch recalls and draw clear recalled badge beside sent time ([d7724b7](https://github.com/anhtuan1402/aquamorphe/commit/d7724b71d5ad6c65753da496ea32e7525f1dc426))\n* **Zalo:** Redesign Liquid Glass navigation bar with vibrant refraction and crystal lens ([3197858](https://github.com/anhtuan1402/aquamorphe/commit/319785839358a08489ea7b178e656607049a65fb))\n* **Zalo:** Show single AquaMorphe Settings entry opening a dedicated settings screen ([230f5b7](https://github.com/anhtuan1402/aquamorphe/commit/230f5b72940a873fe982567dde1bcd4b3bee6a9e))",
-  "download_url": "https://github.com/anhtuan1402/aquamorphe/releases/download/v1.3.0/patches-1.3.0.mpp",
+  "created_at": "2026-12-09T09:03:25",
+  "description": "## [1.4.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.3.0...v1.4.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Messenger:** Add Messenger 589.0.0.118.98 patches and fix Gradle 9 CI build ([acd2506](https://github.com/anhtuan1402/aquamorphe/commit/acd25068b7a9c457b6e56de3aa2e77af6e38ddd9))\n* **Zalo:** Add hide typing, call confirmation, hide extra tabs, update blocker, and patch update notifier ([1dd36ce](https://github.com/anhtuan1402/aquamorphe/commit/1dd36ceefad696e8522a67de4f54c47a5b97e711))",
+  "download_url": "https://github.com/anhtuan1402/aquamorphe/releases/download/v1.4.0/patches-1.4.0.mpp",
   "signature_download_url": "",
-  "version": "1.3.0"
+  "version": "1.4.0"
 }
