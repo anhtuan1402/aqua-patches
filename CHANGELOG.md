@@ -1,3 +1,9 @@
+## [1.0.1](https://github.com/anhtuan1402/zeplaopatch/compare/v1.0.0...v1.0.1) (2026-12-09)
+
+### 🐛 Bug Fixes
+
+* Remove morphe-signing.pub to match unsigned GitHub releases ([5e230b9](https://github.com/anhtuan1402/zeplaopatch/commit/5e230b92367ec09e0155010aa401de6a58a1bb06))
+
 ## 1.0.0 (2026-12-09)
 
 ### ✨ New Features
