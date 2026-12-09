@@ -10,16 +10,16 @@ plugins {
     alias(libs.plugins.animalsniffer)
 }
 
-group = "app.aquamorphe"
+group = "app.aqua"
 
 patches {
     about {
-        name = "AquaMorphe Patches"
+        name = "Aqua Patches"
         description = "Patches for apps I like"
-        source = "git@github.com:anhtuan1402/aquamorphe.git"
+        source = "git@github.com:anhtuan1402/aqua-patches.git"
         author = "anhtuan1402"
-        contact = "https://github.com/anhtuan1402/aquamorphe/issues"
-        website = "https://github.com/anhtuan1402/aquamorphe"
+        contact = "https://github.com/anhtuan1402/aqua-patches/issues"
+        website = "https://github.com/anhtuan1402/aqua-patches"
         license = "GPLv3"
     }
 }
@@ -51,11 +51,11 @@ tasks {
 
         doLast {
             val outFile = generatedPatchVersionDir.get()
-                .file("app/aquamorphe/patches/shared/PatchVersion.kt").asFile
+                .file("app/aqua/patches/shared/PatchVersion.kt").asFile
             outFile.parentFile.mkdirs()
             outFile.writeText(
                 """
-                package app.aquamorphe.patches.shared
+                package app.aqua.patches.shared
 
                 internal const val PATCHES_VERSION: String = "$versionString"
                 """.trimIndent() + "\n"

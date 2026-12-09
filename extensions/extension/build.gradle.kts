@@ -3,5 +3,5 @@ extension {
 }
 
 android {
-    namespace = "app.aquamorphe.extension"
+    namespace = "app.aqua.extension"
 }

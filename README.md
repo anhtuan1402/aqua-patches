@@ -1,6 +1,6 @@
-# 👋🧩 AquaMorphe Patches
+# 👋🧩 Aqua Patches
 
-Custom Morphe Patches by anhtuan1402.
+Custom patches for use with Morphe by anhtuan1402.
 
 ## ❓ About
 
@@ -8,16 +8,16 @@ Patches for apps I like.
 
 ### How to use these patches
 
-Click the button below, or manually add this repo url to Morphe Manager: https://github.com/anhtuan1402/aquamorphe
+Click the button below, or manually add this repo url to Morphe Manager: https://github.com/anhtuan1402/aqua-patches
 
-<a href="https://morphe.software/add-source?github=anhtuan1402/aquamorphe">
+<a href="https://morphe.software/add-source?github=anhtuan1402/aqua-patches">
   <img src=".github/assets/add-to-morphe.svg" alt="Add to Morphe" height="48">
 </a>
 
 ## 🩹 Patches list
 
 <!-- PATCHES_START -->
-> **[v1.4.0](https://github.com/anhtuan1402/aquamorphe/releases/tag/v1.4.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**32 patches** across **2 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.4.0](https://github.com/anhtuan1402/aqua-patches/releases/tag/v1.4.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**32 patches** across **2 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
@@ -36,4 +36,4 @@ See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation
 
 ## 📜 License
 
-AquaMorphe Patches are licensed under the [GNU General Public License v3.0](LICENSE)
+Aqua Patches are licensed under the [GNU General Public License v3.0](LICENSE)

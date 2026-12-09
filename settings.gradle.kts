@@ -1,4 +1,4 @@
-rootProject.name = "aquamorphe"
+rootProject.name = "aqua-patches"
 
 pluginManagement {
     repositories {
