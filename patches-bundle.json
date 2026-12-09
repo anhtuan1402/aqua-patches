@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-09T07:14:24",
-  "description": "## [1.1.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.0.2...v1.1.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Zalo:** Add Liquid Glass bottom navigation bar ([971a57b](https://github.com/anhtuan1402/aquamorphe/commit/971a57b6c87bd7b35263c1136ed19e09fa68a77a))\n\n### 🚀 Updated App Support\n\n* **Zalo:** Support Zalo 26.12.01 ([50ca761](https://github.com/anhtuan1402/aquamorphe/commit/50ca76109d7ed938b9b046a28786ba928cf7140a))",
-  "download_url": "https://github.com/anhtuan1402/aquamorphe/releases/download/v1.1.0/patches-1.1.0.mpp",
+  "created_at": "2026-12-09T07:39:22",
+  "description": "## [1.2.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.1.0...v1.2.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Zalo:** Unlock sending original quality photos ([d19e674](https://github.com/anhtuan1402/aquamorphe/commit/d19e674e7a1861484559e1abd4d441a6159630d1))\n\n### 🐛 Bug Fixes\n\n* **Zalo:** Resolve language field dynamically to fix Settings freeze on 26.12.01 ([7592904](https://github.com/anhtuan1402/aquamorphe/commit/75929042c0fe86a164e233f350b9cf3bac8666fc))",
+  "download_url": "https://github.com/anhtuan1402/aquamorphe/releases/download/v1.2.0/patches-1.2.0.mpp",
   "signature_download_url": "",
-  "version": "1.1.0"
+  "version": "1.2.0"
 }
