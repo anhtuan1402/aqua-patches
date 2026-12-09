@@ -3,9 +3,12 @@ package app.aquamorphe.extension.zalo.ui;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RenderEffect;
@@ -31,16 +34,16 @@ import java.util.WeakHashMap;
 import app.aquamorphe.extension.zalo.settings.AquaMorphePrefs;
 
 /**
- * Applies a floating translucent Liquid Glass effect to Zalo's bottom navigation bar
- * ({@code CustomMainTab}) with live blurred backdrop refraction, specular rim highlights,
- * and a fluid active-tab droplet synced to swipe and tap transitions.
+ * Applies a floating iOS-style Liquid Glass capsule to Zalo's bottom navigation bar
+ * ({@code CustomMainTab}) with vibrant optical backdrop refraction, directional Fresnel
+ * specular rims, and a sculpted crystal active-tab lens synced to swipe and tap transitions.
  */
 @SuppressWarnings("unused")
 public final class LiquidGlassNavBar {
     private static final String TAG = "AquaMorpheLiquidGlass";
     private static final int HOLDER_TAG = 0x7E5A6101;
-    private static final float BACKDROP_SCALE = 1f / 6f;
-    private static final long MIN_CAPTURE_INTERVAL_MS = 24L;
+    private static final float BACKDROP_SCALE = 1f / 4f;
+    private static final long MIN_CAPTURE_INTERVAL_MS = 16L;
 
     private static final Set<View> ACTIVE_TABS = Collections.synchronizedSet(
         Collections.newSetFromMap(new WeakHashMap<>()));
@@ -200,23 +203,22 @@ public final class LiquidGlassNavBar {
 
         tabBar.setBackground(null);
         tabBar.setPadding(0, 0, 0, 0);
-        tabBar.setElevation(dp(context, 14));
+        tabBar.setElevation(dp(context, 16));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            int shadow = darkMode ? 0x99000000 : 0x3D12305A;
-            tabBar.setOutlineAmbientShadowColor(shadow);
-            tabBar.setOutlineSpotShadowColor(shadow);
+            tabBar.setOutlineAmbientShadowColor(darkMode ? 0x8A000000 : 0x1F0B2244);
+            tabBar.setOutlineSpotShadowColor(darkMode ? 0xB0000000 : 0x330B2244);
         }
         tabBar.setOutlineProvider(PILL_OUTLINE_PROVIDER);
         tabBar.setClipToOutline(true);
 
         if (holder.tabStrip != null) {
-            int padH = dp(context, 4);
+            int padH = dp(context, 6);
             holder.tabStrip.setPadding(padH, 0, padH, 0);
             holder.tabStrip.setBackground(null);
         }
 
-        int pillHeight = Math.max(originHeight, dp(context, 60));
-        int horizontalMargin = dp(context, 14);
+        int pillHeight = Math.max(originHeight, dp(context, 62));
+        int horizontalMargin = dp(context, 16);
         int bottomMargin = holder.bottomInset + dp(context, 10);
 
         ViewGroup.LayoutParams rawLp = tabBar.getLayoutParams();
@@ -442,8 +444,9 @@ public final class LiquidGlassNavBar {
     }
 
     /**
-     * Captures a downscaled live slice of the sibling ViewPager directly behind the floating pill
-     * and blurs it (GPU {@link RenderEffect} on API 31+, fast multi-pass box blur on older APIs).
+     * Captures a live slice of the sibling ViewPager behind the floating capsule, applies vibrancy
+     * saturation enhancement and gentle optical lens magnification, and blurs it via GPU
+     * {@link RenderEffect} (API 31+) or fast 2-pass box blur on older Android versions.
      */
     private static final class GlassBackdropView extends View {
         private final Holder holder;
@@ -457,6 +460,7 @@ public final class LiquidGlassNavBar {
         private int[] blurTemp;
         private boolean capturing;
         private boolean darkMode;
+        private boolean vibrancyApplied;
         private long lastCaptureMs;
 
         GlassBackdropView(Context context, Holder holder) {
@@ -466,13 +470,39 @@ public final class LiquidGlassNavBar {
             setFocusable(false);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                float radius = dpf(context, 18f);
+                float radius = dpf(context, 12.5f);
                 setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
             }
+            updateVibrancy(false);
         }
 
         void setDarkMode(boolean darkMode) {
-            this.darkMode = darkMode;
+            if (this.darkMode != darkMode || !vibrancyApplied) {
+                this.darkMode = darkMode;
+                updateVibrancy(darkMode);
+                invalidate();
+            }
+        }
+
+        private void updateVibrancy(boolean dark) {
+            vibrancyApplied = true;
+            ColorMatrix sat = new ColorMatrix();
+            sat.setSaturation(dark ? 1.32f : 1.44f);
+            ColorMatrix tone = new ColorMatrix(dark
+                ? new float[]{
+                    0.96f, 0f, 0f, 0f, -4f,
+                    0f, 0.96f, 0f, 0f, -3f,
+                    0f, 0f, 1.00f, 0f, 2f,
+                    0f, 0f, 0f, 1f, 0f
+                }
+                : new float[]{
+                    1.03f, 0f, 0f, 0f, 8f,
+                    0f, 1.04f, 0f, 0f, 9f,
+                    0f, 0f, 1.06f, 0f, 12f,
+                    0f, 0f, 0f, 1f, 0f
+                });
+            sat.postConcat(tone);
+            bitmapPaint.setColorFilter(new ColorMatrixColorFilter(sat));
         }
 
         void requestCapture(boolean force) {
@@ -488,8 +518,8 @@ public final class LiquidGlassNavBar {
             if (pager == null || pager.getWidth() <= 0 || pager.getHeight() <= 0
                 || pager.getVisibility() != VISIBLE) return;
 
-            int bw = Math.max(12, Math.round(w * BACKDROP_SCALE));
-            int bh = Math.max(8, Math.round(h * BACKDROP_SCALE));
+            int bw = Math.max(16, Math.round(w * BACKDROP_SCALE));
+            int bh = Math.max(10, Math.round(h * BACKDROP_SCALE));
             if (buffer == null || buffer.getWidth() != bw || buffer.getHeight() != bh) {
                 buffer = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
                 bufferCanvas = new Canvas(buffer);
@@ -503,7 +533,7 @@ public final class LiquidGlassNavBar {
                 float dx = tabLoc[0] - pagerLoc[0];
                 float dy = tabLoc[1] - pagerLoc[1];
 
-                buffer.eraseColor(darkMode ? 0xFF14171D : 0xFFF2F5FA);
+                buffer.eraseColor(darkMode ? 0xFF10131A : 0xFFF2F6FC);
                 int save = bufferCanvas.save();
                 bufferCanvas.scale(BACKDROP_SCALE, BACKDROP_SCALE);
                 bufferCanvas.translate(-dx, -dy);
@@ -511,7 +541,7 @@ public final class LiquidGlassNavBar {
                 bufferCanvas.restoreToCount(save);
 
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                    fastBlur(buffer, 4);
+                    fastBlur(buffer, 3);
                 }
                 invalidate();
             } catch (Throwable ignored) {
@@ -524,8 +554,14 @@ public final class LiquidGlassNavBar {
         @Override
         protected void onDraw(Canvas canvas) {
             if (buffer != null) {
-                destRect.set(0, 0, getWidth(), getHeight());
+                int w = getWidth();
+                int h = getHeight();
+                // Subtle optical magnification simulates light bending through curved liquid glass.
+                int save = canvas.save();
+                canvas.scale(1.035f, 1.07f, w * 0.5f, h * 0.5f);
+                destRect.set(0, 0, w, h);
                 canvas.drawBitmap(buffer, null, destRect, bitmapPaint);
+                canvas.restoreToCount(save);
             }
         }
 
@@ -540,7 +576,6 @@ public final class LiquidGlassNavBar {
             bmp.getPixels(blurPixels, 0, w, 0, 0, w, h);
             int div = radius * 2 + 1;
             for (int pass = 0; pass < 2; pass++) {
-                // Horizontal pass
                 for (int y = 0; y < h; y++) {
                     int row = y * w;
                     int rSum = 0, gSum = 0, bSum = 0;
@@ -562,7 +597,6 @@ public final class LiquidGlassNavBar {
                         bSum += (in & 0xFF) - (out & 0xFF);
                     }
                 }
-                // Vertical pass
                 for (int x = 0; x < w; x++) {
                     int rSum = 0, gSum = 0, bSum = 0;
                     for (int k = -radius; k <= radius; k++) {
@@ -593,21 +627,28 @@ public final class LiquidGlassNavBar {
     }
 
     /**
-     * Draws the crisp Liquid Glass material layer above the blurred backdrop and below the tab icons:
-     * translucent frosted tint, curved top specular highlight, sliding liquid active-tab lens,
-     * and luminous prismatic capsule rim border.
+     * Draws the translucent Liquid Glass shell above the blurred backdrop and below the tab icons:
+     * crystal low-opacity body tint, soft curved dome caustic sheen, sculpted floating glass lens
+     * behind the active tab, outer contrast hairline, and directional Fresnel specular rim.
      */
     private static final class GlassSurfaceView extends View {
         private final Holder holder;
         private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint causticPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dropletShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dropletPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dropletSpecPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dropletRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint outerHairlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint innerHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerBevelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
         private final RectF pillRect = new RectF();
         private final RectF sheenRect = new RectF();
         private final RectF dropletRect = new RectF();
+        private final RectF dropletShadowRect = new RectF();
+        private final RectF dropletSpecRect = new RectF();
         private final RectF borderRect = new RectF();
 
         private float[] tabProgress = new float[0];
@@ -623,12 +664,17 @@ public final class LiquidGlassNavBar {
             setFocusable(false);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
 
+            outerHairlinePaint.setStyle(Paint.Style.STROKE);
+            outerHairlinePaint.setStrokeWidth(dpf(context, 0.85f));
+
             borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(dpf(context, 1.25f));
-            innerHighlightPaint.setStyle(Paint.Style.STROKE);
-            innerHighlightPaint.setStrokeWidth(dpf(context, 1f));
+            borderPaint.setStrokeWidth(dpf(context, 1.35f));
+
+            innerBevelPaint.setStyle(Paint.Style.STROKE);
+            innerBevelPaint.setStrokeWidth(dpf(context, 1f));
+
             dropletRimPaint.setStyle(Paint.Style.STROKE);
-            dropletRimPaint.setStrokeWidth(dpf(context, 1f));
+            dropletRimPaint.setStrokeWidth(dpf(context, 1.15f));
         }
 
         void setDarkMode(boolean darkMode) {
@@ -659,47 +705,71 @@ public final class LiquidGlassNavBar {
             cachedDark = darkMode;
 
             if (darkMode) {
+                // Deep obsidian crystal with clear center so blurred colors glow underneath.
                 tintPaint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    new int[]{0x9E262B35, 0x8C171B22, 0x9912161C},
-                    new float[]{0f, 0.52f, 1f},
+                    new int[]{0x7A181E28, 0x5C0E121A, 0x72131924},
+                    new float[]{0f, 0.50f, 1f},
                     Shader.TileMode.CLAMP
                 ));
                 sheenPaint.setShader(new LinearGradient(
-                    0f, 0f, 0f, h * 0.52f,
-                    0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                    0f, 0f, 0f, h * 0.44f,
+                    0x2BFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
                 ));
+                causticPaint.setShader(new RadialGradient(
+                    w * 0.25f, -h * 0.2f, Math.max(w * 0.55f, h * 2.2f),
+                    new int[]{0x1E8EC5FF, 0x008EC5FF},
+                    new float[]{0f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                outerHairlinePaint.setColor(0x55000000);
                 borderPaint.setShader(new LinearGradient(
-                    0f, 0f, w * 0.15f, h,
-                    new int[]{0x6EFFFFFF, 0x26FFFFFF, 0x42FFFFFF},
+                    0f, 0f, w * 0.22f, h,
+                    new int[]{0x8AFFFFFF, 0x1EFFFFFF, 0x4892C4FF},
+                    new float[]{0f, 0.52f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                innerBevelPaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, h,
+                    new int[]{0x2EFFFFFF, 0x00FFFFFF, 0x14FFFFFF},
+                    new float[]{0f, 0.45f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                dropletShadowPaint.setColor(0x36000000);
+            } else {
+                // Ultra-clear pearlescent liquid glass — lets blurred content refract vibrantly.
+                tintPaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, h,
+                    new int[]{0x5CFFFFFF, 0x36EEF5FF, 0x4EE2ECFA},
+                    new float[]{0f, 0.50f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                sheenPaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, h * 0.42f,
+                    0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                ));
+                causticPaint.setShader(new RadialGradient(
+                    w * 0.22f, -h * 0.35f, Math.max(w * 0.6f, h * 2.4f),
+                    new int[]{0x38FFFFFF, 0x14B8DAFF, 0x00FFFFFF},
                     new float[]{0f, 0.55f, 1f},
                     Shader.TileMode.CLAMP
                 ));
-                innerHighlightPaint.setShader(new LinearGradient(
-                    0f, 0f, 0f, h,
-                    0x24FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-                ));
-            } else {
-                tintPaint.setShader(new LinearGradient(
-                    0f, 0f, 0f, h,
-                    new int[]{0xB8FFFFFF, 0x9CF3F7FD, 0xABEAF0FA},
-                    new float[]{0f, 0.5f, 1f},
-                    Shader.TileMode.CLAMP
-                ));
-                sheenPaint.setShader(new LinearGradient(
-                    0f, 0f, 0f, h * 0.48f,
-                    0x6EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-                ));
+                // Subtle outer shadow ring ensures crisp edge definition on pure white screens.
+                outerHairlinePaint.setColor(0x1F0F2442);
+                // Directional Fresnel specular rim catching top-left & bottom-right highlights.
                 borderPaint.setShader(new LinearGradient(
-                    0f, 0f, w * 0.15f, h,
-                    new int[]{0xF2FFFFFF, 0x70FFFFFF, 0xA6D6E4FF},
-                    new float[]{0f, 0.52f, 1f},
+                    0f, 0f, w * 0.18f, h,
+                    new int[]{0xFAFFFFFF, 0x62C9E0FF, 0xC8FFFFFF},
+                    new float[]{0f, 0.50f, 1f},
                     Shader.TileMode.CLAMP
                 ));
-                innerHighlightPaint.setShader(new LinearGradient(
+                innerBevelPaint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    0x80FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                    new int[]{0x8CFFFFFF, 0x00FFFFFF, 0x40FFFFFF},
+                    new float[]{0f, 0.42f, 1f},
+                    Shader.TileMode.CLAMP
                 ));
+                dropletShadowPaint.setColor(0x180C2B57);
             }
         }
 
@@ -710,28 +780,33 @@ public final class LiquidGlassNavBar {
             if (w <= 0 || h <= 0) return;
 
             ensureShaders(w, h);
-            float radius = h / 2f;
+            float radius = h * 0.5f;
 
-            // 1. Translucent frosted glass base
+            // 1. Crystal translucent glass body
             pillRect.set(0f, 0f, w, h);
             canvas.drawRoundRect(pillRect, radius, radius, tintPaint);
 
-            // 2. Curved liquid top specular reflection
-            float sheenInset = dpf(getContext(), 2f);
-            sheenRect.set(sheenInset, sheenInset * 0.5f, w - sheenInset, h * 0.52f);
+            // 2. Soft diagonal optical caustic & curved upper glass dome sheen
+            canvas.drawRoundRect(pillRect, radius, radius, causticPaint);
+            float sheenInset = dpf(getContext(), 2.5f);
+            sheenRect.set(sheenInset, dpf(getContext(), 1f), w - sheenInset, h * 0.44f);
             canvas.drawRoundRect(sheenRect, radius, radius, sheenPaint);
 
-            // 3. Sliding refractive liquid droplet behind active tab
+            // 3. Sculpted refractive active-tab liquid lens
             drawActiveDroplet(canvas, w, h);
 
-            // 4. Inner glass bevel + outer prismatic rim highlight
-            float halfStroke = borderPaint.getStrokeWidth() / 2f;
-            borderRect.set(halfStroke, halfStroke, w - halfStroke, h - halfStroke);
-            canvas.drawRoundRect(borderRect, radius - halfStroke, radius - halfStroke, borderPaint);
+            // 4. Outer contrast hairline + luminous Fresnel specular rim + inner glass bevel
+            float outerHalf = outerHairlinePaint.getStrokeWidth() * 0.5f;
+            borderRect.set(outerHalf, outerHalf, w - outerHalf, h - outerHalf);
+            canvas.drawRoundRect(borderRect, radius - outerHalf, radius - outerHalf, outerHairlinePaint);
 
-            float bevel = halfStroke + dpf(getContext(), 1.1f);
-            borderRect.set(bevel, bevel, w - bevel, h - bevel);
-            canvas.drawRoundRect(borderRect, radius - bevel, radius - bevel, innerHighlightPaint);
+            float rimInset = outerHairlinePaint.getStrokeWidth() + borderPaint.getStrokeWidth() * 0.45f;
+            borderRect.set(rimInset, rimInset, w - rimInset, h - rimInset);
+            canvas.drawRoundRect(borderRect, radius - rimInset, radius - rimInset, borderPaint);
+
+            float bevelInset = rimInset + dpf(getContext(), 1.1f);
+            borderRect.set(bevelInset, bevelInset, w - bevelInset, h - bevelInset);
+            canvas.drawRoundRect(borderRect, radius - bevelInset, radius - bevelInset, innerBevelPaint);
         }
 
         private void drawActiveDroplet(Canvas canvas, int w, int h) {
@@ -750,7 +825,7 @@ public final class LiquidGlassNavBar {
                     float weight = tabProgress[i];
                     if (weight <= 0.001f) continue;
                     View tab = strip.getChildAt(i);
-                    if (tab == null || tab.getWidth() <= 0) continue;
+                    if (tab == null || tab.getVisibility() != VISIBLE || tab.getWidth() <= 0) continue;
                     totalWeight += weight;
                     weightedLeft += (stripOffset + tab.getLeft()) * weight;
                     weightedRight += (stripOffset + tab.getRight()) * weight;
@@ -758,58 +833,97 @@ public final class LiquidGlassNavBar {
                 }
             }
 
-            float left;
-            float right;
+            float left = -1f;
+            float right = -1f;
             if (totalWeight > 0.01f) {
                 left = weightedLeft / totalWeight;
                 right = weightedRight / totalWeight;
             } else {
-                // Initial frame before first setProgess callback: highlight first tab.
-                View first = strip.getChildAt(0);
-                if (first == null || first.getWidth() <= 0) return;
-                left = stripOffset + first.getLeft();
-                right = stripOffset + first.getRight();
-                maxWeight = 1f;
+                for (int i = 0; i < count; i++) {
+                    View tab = strip.getChildAt(i);
+                    if (tab != null && tab.getVisibility() == VISIBLE && tab.getWidth() > 0) {
+                        left = stripOffset + tab.getLeft();
+                        right = stripOffset + tab.getRight();
+                        maxWeight = 1f;
+                        break;
+                    }
+                }
+                if (left < 0f) return;
             }
 
-            // Organic liquid elongation while sliding between tabs (peaks at mid-transition).
+            // Organic liquid elongation while gliding between tabs.
             float transitionFactor = (float) Math.sin(Math.PI * Math.max(0f, Math.min(1f, maxWeight)));
-            float liquidStretch = transitionFactor * dpf(getContext(), 6f);
-            float insetH = dpf(getContext(), 4f);
-            float insetV = dpf(getContext(), 5f);
+            float liquidStretch = transitionFactor * dpf(getContext(), 7f);
+            float insetH = dpf(getContext(), 3.5f);
+            float insetV = dpf(getContext(), 4.5f);
 
             float dl = Math.max(insetV, left + insetH - liquidStretch);
             float dr = Math.min(w - insetV, right - insetH + liquidStretch);
-            if (dr - dl < dpf(getContext(), 20f)) return;
+            if (dr - dl < dpf(getContext(), 22f)) return;
 
             dropletRect.set(dl, insetV, dr, h - insetV);
-            float dradius = dropletRect.height() / 2f;
+            float dradius = dropletRect.height() * 0.5f;
+
+            // Soft floating shadow underneath the crystal lens
+            float shadowDy = dpf(getContext(), 1.5f);
+            dropletShadowRect.set(
+                dropletRect.left + dpf(getContext(), 1f),
+                dropletRect.top + shadowDy,
+                dropletRect.right - dpf(getContext(), 1f),
+                dropletRect.bottom + shadowDy
+            );
+            canvas.drawRoundRect(dropletShadowRect, dradius, dradius, dropletShadowPaint);
 
             if (darkMode) {
                 dropletPaint.setShader(new LinearGradient(
                     0f, dropletRect.top, 0f, dropletRect.bottom,
-                    new int[]{0x40FFFFFF, 0x243D8BFF, 0x1AFFFFFF},
+                    new int[]{0x45FFFFFF, 0x2665A6FF, 0x18FFFFFF},
+                    new float[]{0f, 0.52f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                dropletSpecPaint.setShader(new LinearGradient(
+                    0f, dropletRect.top, 0f, dropletRect.top + dropletRect.height() * 0.45f,
+                    0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                ));
+                dropletRimPaint.setShader(new LinearGradient(
+                    dropletRect.left, dropletRect.top, dropletRect.left + dropletRect.width() * 0.35f, dropletRect.bottom,
+                    new int[]{0x8AFFFFFF, 0x22FFFFFF, 0x386EB0FF},
                     new float[]{0f, 0.55f, 1f},
                     Shader.TileMode.CLAMP
                 ));
-                dropletRimPaint.setShader(new LinearGradient(
-                    0f, dropletRect.top, 0f, dropletRect.bottom,
-                    0x70FFFFFF, 0x18FFFFFF, Shader.TileMode.CLAMP
-                ));
             } else {
+                // Sculpted frosted-crystal lens (bright glass top, airy icy body, cool blue bottom glow)
                 dropletPaint.setShader(new LinearGradient(
                     0f, dropletRect.top, 0f, dropletRect.bottom,
-                    new int[]{0xCCFFFFFF, 0x420068FF, 0x260068FF},
-                    new float[]{0f, 0.58f, 1f},
+                    new int[]{0xD4FFFFFF, 0x78ECF4FF, 0x54D4E6FF},
+                    new float[]{0f, 0.52f, 1f},
                     Shader.TileMode.CLAMP
                 ));
+                dropletSpecPaint.setShader(new LinearGradient(
+                    0f, dropletRect.top, 0f, dropletRect.top + dropletRect.height() * 0.44f,
+                    0xB5FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                ));
                 dropletRimPaint.setShader(new LinearGradient(
-                    0f, dropletRect.top, 0f, dropletRect.bottom,
-                    0xEBFFFFFF, 0x450068FF, Shader.TileMode.CLAMP
+                    dropletRect.left, dropletRect.top, dropletRect.left + dropletRect.width() * 0.35f, dropletRect.bottom,
+                    new int[]{0xFFFFFFFF, 0x7AFFFFFF, 0x450068FF},
+                    new float[]{0f, 0.55f, 1f},
+                    Shader.TileMode.CLAMP
                 ));
             }
 
             canvas.drawRoundRect(dropletRect, dradius, dradius, dropletPaint);
+
+            // Top specular dome highlight inside the active glass lens
+            float specInset = dpf(getContext(), 2f);
+            dropletSpecRect.set(
+                dropletRect.left + specInset,
+                dropletRect.top + dpf(getContext(), 1f),
+                dropletRect.right - specInset,
+                dropletRect.top + dropletRect.height() * 0.45f
+            );
+            canvas.drawRoundRect(dropletSpecRect, dradius, dradius, dropletSpecPaint);
+
+            // Crisp specular lens rim
             canvas.drawRoundRect(dropletRect, dradius, dradius, dropletRimPaint);
         }
     }
