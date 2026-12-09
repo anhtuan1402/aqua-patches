@@ -1,3 +1,9 @@
+## [1.6.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.5.0...v1.6.0) (2026-12-09)
+
+### ✨ New Features
+
+* **Zalo, Messenger:** Add Zalo long-press chat preview, fix Messenger Settings crash, and upgrade Messenger Peek & Pop preview ([dcff8b1](https://github.com/anhtuan1402/aqua-patches/commit/dcff8b1b24e33f6b807629f77291dbd3233abc4c))
+
 ## [1.5.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.4.0...v1.5.0) (2026-12-09)
 
 ### ✨ New Features

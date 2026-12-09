@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.5.0** (`main`) · **46 patches** across **3 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.6.0** (`main`) · **47 patches** across **3 apps** · back to [README](README.md)
 
 ---
 
@@ -51,7 +51,7 @@
 | **Hide read receipts** | Prevent Messenger from sending "Seen" read receipts when viewing conversations (toggleable live in Aqua Settings). |
 | **Hide typing indicator** | Prevent Messenger from broadcasting your "Typing..." status to others while composing (toggleable live in Aqua Settings). |
 | **Liquid Glass navigation bar** | Transforms Messenger's bottom navigation bar into a floating translucent Liquid Glass capsule with live backdrop blur and adds a matching specular rim to the chat preview card. Supports live toggling in Settings. |
-| **Preview chat on long press** | Unlocks Messenger's long-press chat preview dialog in the Inbox (including end-to-end encrypted conversations). |
+| **Preview chat on long press** | Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with iPhone-style Peek &amp; Pop blur, haptics, and spring animations. |
 
 ---
 
@@ -78,6 +78,7 @@
 | **Liquid Glass navigation bar** | Transform Zalo's bottom navigation bar into a floating translucent Liquid Glass capsule with live blurred backdrop refraction and a fluid active-tab indicator when enabled in Aqua Settings. |
 | **Native signature fix** | Allow Zalo ARM64 to start after patching and re-signing. ARMv7 is not supported. |
 | **Notify on patch updates** | Check GitHub for newer Aqua patch releases and notify you in-app when an update is available, with a manual check option in Aqua Settings. |
+| **Preview chat on long press** | Show an iPhone-style Peek &amp; Pop read-only chat preview when long-pressing a conversation in Zalo without triggering read receipts, controlled via Aqua Settings. |
 | **Unlock original quality photos** | Unlocks sending original-quality photos without requiring a zCloud subscription when enabled in Aqua Settings. |
 | **View online status privately** | Hide your activity and show confirmed current-online status in the individual chat header when available. |
 

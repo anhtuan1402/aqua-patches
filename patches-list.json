@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "patches": [
     {
       "name": "Allow screenshots & bypass Profile Picture Guard",
@@ -1270,7 +1270,7 @@
     },
     {
       "name": "Preview chat on long press",
-      "description": "Unlocks Messenger's long-press chat preview dialog in the Inbox (including end-to-end encrypted conversations).",
+      "description": "Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with iPhone-style Peek & Pop blur, haptics, and spring animations.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -1288,6 +1288,40 @@
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Preview chat on long press",
+      "description": "Show an iPhone-style Peek & Pop read-only chat preview when long-pressing a conversation in Zalo without triggering read receipts, controlled via Aqua Settings.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.zing.zalo",
+          "name": "Zalo",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#0068FF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "26.12.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "26.11.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
               "description": null
             }
           ]
