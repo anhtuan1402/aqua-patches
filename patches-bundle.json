@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-09T09:03:25",
-  "description": "## [1.4.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.3.0...v1.4.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Messenger:** Add Messenger 589.0.0.118.98 patches and fix Gradle 9 CI build ([acd2506](https://github.com/anhtuan1402/aquamorphe/commit/acd25068b7a9c457b6e56de3aa2e77af6e38ddd9))\n* **Zalo:** Add hide typing, call confirmation, hide extra tabs, update blocker, and patch update notifier ([1dd36ce](https://github.com/anhtuan1402/aquamorphe/commit/1dd36ceefad696e8522a67de4f54c47a5b97e711))",
-  "download_url": "https://github.com/anhtuan1402/aquamorphe/releases/download/v1.4.0/patches-1.4.0.mpp",
+  "created_at": "2026-12-09T09:43:38",
+  "description": "## [1.5.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.4.0...v1.5.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Facebook:** Add Facebook 590.0.0.3.111 patches, rename to Aqua Patches, and style native call confirm dialogs ([7456d25](https://github.com/anhtuan1402/aqua-patches/commit/7456d251ec84a0a33a0f3ec90f7b325b04f225e6))",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.5.0/patches-1.5.0.mpp",
   "signature_download_url": "",
-  "version": "1.4.0"
+  "version": "1.5.0"
 }
