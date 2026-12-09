@@ -1,3 +1,9 @@
+## [1.0.2](https://github.com/anhtuan1402/aquamorphe/compare/v1.0.1...v1.0.2) (2026-12-09)
+
+### 🐛 Bug Fixes
+
+* Rename project and packages to AquaMorphe (anhtuan1402/aquamorphe) ([406639d](https://github.com/anhtuan1402/aquamorphe/commit/406639da234ff619ad1c0f0e6337d9045e891f44))
+
 ## [1.0.1](https://github.com/anhtuan1402/zeplaopatch/compare/v1.0.0...v1.0.1) (2026-12-09)
 
 ### 🐛 Bug Fixes

@@ -1,10 +1,10 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "patches": [
     {
       "name": "Bypass conversation protection",
-      "description": "Unblock screenshots, screen recording, forwarding, copying and saving media in protected conversations when enabled in Zeplao Settings.",
+      "description": "Unblock screenshots, screen recording, forwarding, copying and saving media in protected conversations when enabled in AquaMorphe Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -85,7 +85,7 @@
     },
     {
       "name": "Hide Zalo Video ads",
-      "description": "Stop Zalo Video from loading sponsored videos, overlay, comment and outstream ads when enabled in Zeplao Settings.",
+      "description": "Stop Zalo Video from loading sponsored videos, overlay, comment and outstream ads when enabled in AquaMorphe Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -112,7 +112,7 @@
     },
     {
       "name": "Hide ads in Messages",
-      "description": "Hide Z Instant Ads rows in Zalo's Messages page when enabled in Zeplao Settings.",
+      "description": "Hide Z Instant Ads rows in Zalo's Messages page when enabled in AquaMorphe Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -139,7 +139,7 @@
     },
     {
       "name": "Hide feed ads",
-      "description": "Remove sponsored and advertising items from Zalo's user feed when enabled in Zeplao Settings.",
+      "description": "Remove sponsored and advertising items from Zalo's user feed when enabled in AquaMorphe Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -166,7 +166,7 @@
     },
     {
       "name": "Hide read receipts",
-      "description": "Keep outgoing read receipts private while retaining delivery ACKs when enabled in Zeplao Settings. Adds a Mark as read button to the chat toolbar for sending a read receipt on demand; the button can be hidden in Zeplao Settings.",
+      "description": "Keep outgoing read receipts private while retaining delivery ACKs when enabled in AquaMorphe Settings. Adds a Mark as read button to the chat toolbar for sending a read receipt on demand; the button can be hidden in AquaMorphe Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -193,7 +193,7 @@
     },
     {
       "name": "Keep recalled messages",
-      "description": "Keep received messages and locally available photos after another user recalls them, when enabled in Zeplao Settings.",
+      "description": "Keep received messages and locally available photos after another user recalls them, when enabled in AquaMorphe Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
