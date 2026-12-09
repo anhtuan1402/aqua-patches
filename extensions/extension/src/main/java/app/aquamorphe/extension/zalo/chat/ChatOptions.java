@@ -28,4 +28,12 @@ public final class ChatOptions {
             AquaMorphePrefs.DEFAULT_BYPASS_CONVERSATION_PROTECTION
         );
     }
+
+    public static boolean isOriginalPhotosUnlocked(Context context) {
+        return AquaMorphePrefs.bool(
+            context,
+            AquaMorphePrefs.UNLOCK_ORIGINAL_PHOTOS,
+            AquaMorphePrefs.DEFAULT_UNLOCK_ORIGINAL_PHOTOS
+        );
+    }
 }

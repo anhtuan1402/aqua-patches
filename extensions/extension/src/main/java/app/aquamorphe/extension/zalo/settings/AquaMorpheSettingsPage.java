@@ -30,8 +30,17 @@ public final class AquaMorpheSettingsPage {
     static final int FEATURE_MESSAGE_ADS = 1 << 6;
     static final int FEATURE_VIDEO_ADS = 1 << 7;
     static final int FEATURE_LIQUID_GLASS_NAV_BAR = 1 << 8;
+    static final int FEATURE_ORIGINAL_PHOTOS = 1 << 9;
 
     static void attach(View root, View anchor, int feature) {
+        try {
+            attachInternal(root, anchor, feature);
+        } catch (Throwable failure) {
+            Log.e(TAG, "Failed to attach AquaMorphe settings", failure);
+        }
+    }
+
+    private static void attachInternal(View root, View anchor, int feature) {
         if (root == null || anchor == null || !(anchor.getParent() instanceof ViewGroup)) return;
         ViewGroup parent = (ViewGroup) anchor.getParent();
         Context context = anchor.getContext();
@@ -251,6 +260,19 @@ public final class AquaMorpheSettingsPage {
                     prefs.edit().putBoolean(AquaMorphePrefs.HIDE_MESSAGE_ADS, checked).apply();
                     MessagesTab.refreshList();
                 }
+            );
+        }
+
+        if ((features & FEATURE_ORIGINAL_PHOTOS) != 0) {
+            String originalPhotosLabel = vietnamese ? "Mở khóa gửi ảnh chất lượng gốc" : "Unlock original quality photos";
+            ZaloUi.toggleRow(
+                list, context, originalPhotosLabel, "photo",
+                prefs.getBoolean(
+                    AquaMorphePrefs.UNLOCK_ORIGINAL_PHOTOS,
+                    AquaMorphePrefs.DEFAULT_UNLOCK_ORIGINAL_PHOTOS
+                ),
+                darkMode, nativeTitle,
+                (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.UNLOCK_ORIGINAL_PHOTOS, checked).apply()
             );
         }
 

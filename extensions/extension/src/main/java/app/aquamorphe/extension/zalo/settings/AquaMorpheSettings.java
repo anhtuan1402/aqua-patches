@@ -45,4 +45,8 @@ public final class AquaMorpheSettings {
     public static void attachLiquidGlassNavBar(View root, View anchor) {
         AquaMorpheSettingsPage.attach(root, anchor, AquaMorpheSettingsPage.FEATURE_LIQUID_GLASS_NAV_BAR);
     }
+
+    public static void attachOriginalPhotos(View root, View anchor) {
+        AquaMorpheSettingsPage.attach(root, anchor, AquaMorpheSettingsPage.FEATURE_ORIGINAL_PHOTOS);
+    }
 }
