@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
   push:
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     name: Release
@@ -33,6 +37,19 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Clean up orphaned release tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for tag in $(git tag --merged HEAD 'v*'); do
+            if ! git ls-remote --exit-code origin "refs/notes/semantic-release-${tag}" >/dev/null 2>&1 \
+              && ! gh release view "${tag}" >/dev/null 2>&1; then
+              echo "Removing orphaned tag ${tag} (no release and no semantic-release note)"
+              git tag -d "${tag}" || true
+              git push origin ":refs/tags/${tag}" || true
+            fi
+          done
 
       # Semantic release runs its own Gradle build command.
       # Only dev and main branch will generate a release as specified by .releaserc
