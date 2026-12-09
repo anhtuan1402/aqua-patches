@@ -69,4 +69,8 @@ public final class AquaSettings {
     public static void attachPatchUpdates(View root, View anchor) {
         AquaSettingsPage.attach(root, anchor, AquaSettingsPage.FEATURE_PATCH_UPDATES);
     }
+
+    public static void attachChatPreview(View root, View anchor) {
+        AquaSettingsPage.attach(root, anchor, AquaSettingsPage.FEATURE_CHAT_PREVIEW);
+    }
 }

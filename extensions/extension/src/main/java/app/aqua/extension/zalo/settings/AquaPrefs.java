@@ -22,6 +22,7 @@ public final class AquaPrefs {
     public static final String UNLOCK_ORIGINAL_PHOTOS = "unlock_original_photos";
     public static final String HIDE_TYPING_INDICATOR = "hide_typing_indicator";
     public static final String CONFIRM_BEFORE_CALLING = "confirm_before_calling";
+    public static final String PREVIEW_CHAT_ON_LONG_PRESS = "preview_chat_on_long_press";
     public static final String HIDE_DISCOVERY_TAB = "hide_discovery_tab";
     public static final String HIDE_VIDEO_TAB = "hide_video_tab";
     public static final String HIDE_TIMELINE_TAB = "hide_timeline_tab";
@@ -45,6 +46,7 @@ public final class AquaPrefs {
     public static final boolean DEFAULT_UNLOCK_ORIGINAL_PHOTOS = true;
     public static final boolean DEFAULT_HIDE_TYPING_INDICATOR = true;
     public static final boolean DEFAULT_CONFIRM_BEFORE_CALLING = true;
+    public static final boolean DEFAULT_PREVIEW_CHAT_ON_LONG_PRESS = true;
     public static final boolean DEFAULT_HIDE_DISCOVERY_TAB = true;
     public static final boolean DEFAULT_HIDE_VIDEO_TAB = true;
     public static final boolean DEFAULT_HIDE_TIMELINE_TAB = false;

@@ -42,6 +42,13 @@ public final class MessengerCleanUi {
         );
     }
 
+    public static boolean disableUpdatePrompts() {
+        return MessengerPrefs.bool(
+            MessengerPrefs.DISABLE_UPDATE_PROMPTS,
+            MessengerPrefs.DEFAULT_DISABLE_UPDATE_PROMPTS
+        );
+    }
+
     /**
      * Filters Messenger's tab configuration object (a 2-List holder of tab enum constants)
      * according to Aqua's Hide Meta AI and Hide Tabs preferences.

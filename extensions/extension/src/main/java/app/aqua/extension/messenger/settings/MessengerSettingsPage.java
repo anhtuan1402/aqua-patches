@@ -31,7 +31,7 @@ import app.aqua.extension.messenger.update.MessengerPatchUpdateChecker;
  */
 public final class MessengerSettingsPage {
     private static final String TAG = "AquaMsgSettings";
-    private static final int ENTRY_TAG = 0x7E5A7201;
+    private static final int ENTRY_TAG = 0x7E5A7210;
 
     static final int FEATURE_READ_RECEIPTS = 1;
     static final int FEATURE_TYPING_INDICATOR = 1 << 1;
@@ -171,131 +171,159 @@ public final class MessengerSettingsPage {
 
         // Insert right below toolbar (index 1) when container is a vertical LinearLayout with children.
         int insertIdx = (container instanceof LinearLayout && container.getChildCount() >= 1) ? 1 : 0;
-        container.addView(wrapper, insertIdx, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
+        insertIdx = Math.min(insertIdx, container.getChildCount());
+        ViewGroup.LayoutParams wrapperLp = container instanceof LinearLayout
+            ? new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            : new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+        container.addView(wrapper, insertIdx, wrapperLp);
     }
 
     private static void openSettingsDialog(Activity activity, EntryState state) {
-        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         if (state.activeDialog != null && state.activeDialog.isShowing()) return;
 
-        boolean dark = MessengerEnv.isDarkMode(activity);
-        boolean vi = MessengerEnv.isVietnamese(activity);
+        try {
+            boolean dark = MessengerEnv.isDarkMode(activity);
+            boolean vi = MessengerEnv.isVietnamese(activity);
 
-        Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(MessengerUi.screenBackground(dark)));
-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            window.setStatusBarColor(MessengerUi.screenBackground(dark));
-            window.setNavigationBarColor(MessengerUi.screenBackground(dark));
-            if (Build.VERSION.SDK_INT >= 30) {
-                WindowInsetsController ctrl = window.getInsetsController();
-                if (ctrl != null) {
-                    int appearance = dark
-                        ? 0
-                        : (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
-                    ctrl.setSystemBarsAppearance(
-                        appearance,
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                    );
+            Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+            LinearLayout root = new LinearLayout(activity);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackgroundColor(MessengerUi.screenBackground(dark));
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                int top;
+                int bottom;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                    top = sys.top;
+                    bottom = sys.bottom;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                v.setPadding(0, top, 0, bottom);
+                return insets;
+            });
+
+            // Sticky top bar
+            LinearLayout topBar = new LinearLayout(activity);
+            topBar.setOrientation(LinearLayout.HORIZONTAL);
+            topBar.setGravity(Gravity.CENTER_VERTICAL);
+            topBar.setPadding(
+                MessengerUi.dp(activity, 10),
+                MessengerUi.dp(activity, 10),
+                MessengerUi.dp(activity, 16),
+                MessengerUi.dp(activity, 10)
+            );
+
+            TextView backBtn = new TextView(activity);
+            backBtn.setText("←");
+            backBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+            backBtn.setTextColor(MessengerUi.primaryText(dark));
+            backBtn.setGravity(Gravity.CENTER);
+            backBtn.setClickable(true);
+            backBtn.setFocusable(true);
+            MessengerUi.applyRowRipple(backBtn, activity, dark, 20);
+            backBtn.setOnClickListener(v -> dialog.dismiss());
+            topBar.addView(backBtn, new LinearLayout.LayoutParams(
+                MessengerUi.dp(activity, 42), MessengerUi.dp(activity, 42)
+            ));
+
+            LinearLayout headerTitles = new LinearLayout(activity);
+            headerTitles.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams htLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            );
+            htLp.leftMargin = MessengerUi.dp(activity, 6);
+
+            TextView headerTitle = new TextView(activity);
+            headerTitle.setText(vi ? "Cài đặt Aqua" : "Aqua Settings");
+            headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+            headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            headerTitle.setTextColor(MessengerUi.primaryText(dark));
+            headerTitles.addView(headerTitle);
+
+            String ver = MessengerPatchUpdateChecker.currentVersion();
+            TextView headerSub = new TextView(activity);
+            headerSub.setText(ver != null && !ver.isEmpty()
+                ? "Messenger Patch Suite • v" + ver
+                : "Messenger Patch Suite");
+            headerSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            headerSub.setTextColor(MessengerUi.secondaryText(dark));
+            headerTitles.addView(headerSub);
+
+            topBar.addView(headerTitles, htLp);
+            root.addView(topBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+
+            ScrollView scroll = new ScrollView(activity);
+            scroll.setFillViewport(true);
+            LinearLayout content = new LinearLayout(activity);
+            content.setOrientation(LinearLayout.VERTICAL);
+            int pad = MessengerUi.dp(activity, 16);
+            content.setPadding(pad, MessengerUi.dp(activity, 4), pad, MessengerUi.dp(activity, 28));
+
+            buildCategories(activity, content, state.features, dark, vi);
+
+            scroll.addView(content, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+            root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ));
+
+            dialog.setContentView(root);
+
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                window.setBackgroundDrawable(new ColorDrawable(MessengerUi.screenBackground(dark)));
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.setStatusBarColor(MessengerUi.screenBackground(dark));
+                window.setNavigationBarColor(MessengerUi.screenBackground(dark));
+                if (Build.VERSION.SDK_INT >= 30) {
+                    window.setDecorFitsSystemWindows(false);
                 }
             }
-        }
 
-        LinearLayout root = new LinearLayout(activity);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(MessengerUi.screenBackground(dark));
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int top;
-            int bottom;
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
-                top = sys.top;
-                bottom = sys.bottom;
-            } else {
-                top = insets.getSystemWindowInsetTop();
-                bottom = insets.getSystemWindowInsetBottom();
+            dialog.setOnDismissListener(d -> state.activeDialog = null);
+            state.activeDialog = dialog;
+            dialog.show();
+
+            if (window != null) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController ctrl = window.getInsetsController();
+                    if (ctrl != null) {
+                        int appearance = dark
+                            ? 0
+                            : (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                        ctrl.setSystemBarsAppearance(
+                            appearance,
+                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                        );
+                    }
+                } else {
+                    int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+                    if (!dark) {
+                        flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                    window.getDecorView().setSystemUiVisibility(flags);
+                }
             }
-            v.setPadding(0, top, 0, bottom);
-            return insets;
-        });
-
-        // Sticky top bar
-        LinearLayout topBar = new LinearLayout(activity);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(
-            MessengerUi.dp(activity, 10),
-            MessengerUi.dp(activity, 10),
-            MessengerUi.dp(activity, 16),
-            MessengerUi.dp(activity, 10)
-        );
-
-        TextView backBtn = new TextView(activity);
-        backBtn.setText("←");
-        backBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-        backBtn.setTextColor(MessengerUi.primaryText(dark));
-        backBtn.setGravity(Gravity.CENTER);
-        backBtn.setClickable(true);
-        backBtn.setFocusable(true);
-        MessengerUi.applyRowRipple(backBtn, activity, dark, 20);
-        backBtn.setOnClickListener(v -> dialog.dismiss());
-        topBar.addView(backBtn, new LinearLayout.LayoutParams(
-            MessengerUi.dp(activity, 42), MessengerUi.dp(activity, 42)
-        ));
-
-        LinearLayout headerTitles = new LinearLayout(activity);
-        headerTitles.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams htLp = new LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-        );
-        htLp.leftMargin = MessengerUi.dp(activity, 6);
-
-        TextView headerTitle = new TextView(activity);
-        headerTitle.setText(vi ? "Cài đặt Aqua" : "Aqua Settings");
-        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
-        headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        headerTitle.setTextColor(MessengerUi.primaryText(dark));
-        headerTitles.addView(headerTitle);
-
-        String ver = MessengerPatchUpdateChecker.currentVersion();
-        TextView headerSub = new TextView(activity);
-        headerSub.setText(ver != null && !ver.isEmpty()
-            ? "Messenger Patch Suite • v" + ver
-            : "Messenger Patch Suite");
-        headerSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        headerSub.setTextColor(MessengerUi.secondaryText(dark));
-        headerTitles.addView(headerSub);
-
-        topBar.addView(headerTitles, htLp);
-        root.addView(topBar, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
-
-        ScrollView scroll = new ScrollView(activity);
-        scroll.setFillViewport(true);
-        LinearLayout content = new LinearLayout(activity);
-        content.setOrientation(LinearLayout.VERTICAL);
-        int pad = MessengerUi.dp(activity, 16);
-        content.setPadding(pad, MessengerUi.dp(activity, 4), pad, MessengerUi.dp(activity, 28));
-
-        buildCategories(activity, content, state.features, dark, vi);
-
-        scroll.addView(content, new ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
-        root.addView(scroll, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ));
-
-        dialog.setContentView(root);
-        dialog.setOnDismissListener(d -> state.activeDialog = null);
-        state.activeDialog = dialog;
-        dialog.show();
+            root.requestApplyInsets();
+        } catch (Throwable failure) {
+            state.activeDialog = null;
+            Log.e(TAG, "Failed to open Aqua Messenger settings dialog", failure);
+        }
     }
 
     private static void buildCategories(

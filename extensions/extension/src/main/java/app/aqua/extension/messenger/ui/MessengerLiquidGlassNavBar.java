@@ -725,7 +725,7 @@ public final class MessengerLiquidGlassNavBar {
             float half = stroke * 0.5f;
             float radius = isPill
                 ? Math.min(h * 0.5f, MessengerUi.dp(context, 28))
-                : MessengerUi.dp(context, 20);
+                : MessengerUi.dp(context, 24);
 
             rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half);
             outerRimPaint.setStrokeWidth(stroke);

@@ -54,6 +54,7 @@ public final class AquaSettingsPage {
     static final int FEATURE_HIDE_TABS = 1 << 12;
     static final int FEATURE_DISABLE_UPDATE_POPUPS = 1 << 13;
     static final int FEATURE_PATCH_UPDATES = 1 << 14;
+    static final int FEATURE_CHAT_PREVIEW = 1 << 15;
 
     static void attach(View root, View anchor, int feature) {
         try {
@@ -328,7 +329,8 @@ public final class AquaSettingsPage {
         boolean hasPrivacy = onlineVisible
             || (features & (FEATURE_READ_RECEIPTS | FEATURE_TYPING_INDICATOR
                 | FEATURE_CONVERSATION_PROTECTION | FEATURE_RECALLED_MESSAGES)) != 0;
-        boolean hasChatMedia = (features & (FEATURE_CALL_CONFIRMATION | FEATURE_REACTION | FEATURE_ORIGINAL_PHOTOS)) != 0;
+        boolean hasChatMedia = (features & (FEATURE_CHAT_PREVIEW | FEATURE_CALL_CONFIRMATION
+            | FEATURE_REACTION | FEATURE_ORIGINAL_PHOTOS)) != 0;
         boolean hasAds = (features & (FEATURE_FEED_ADS | FEATURE_VIDEO_ADS | FEATURE_MESSAGE_ADS)) != 0;
         boolean hasAppearance = (features & (FEATURE_LIQUID_GLASS_NAV_BAR | FEATURE_HIDE_TABS)) != 0;
         boolean hasUpdates = (features & (FEATURE_DISABLE_UPDATE_POPUPS | FEATURE_PATCH_UPDATES)) != 0;
@@ -446,6 +448,21 @@ public final class AquaSettingsPage {
         if (hasChatMedia) {
             ZaloUi.addGroup(list, context, vietnamese ? "Trò chuyện & Ảnh" : "Chat & Media", darkMode, !firstGroup);
             firstGroup = false;
+
+            if ((features & FEATURE_CHAT_PREVIEW) != 0) {
+                String chatPreviewLabel = vietnamese
+                    ? "Xem trước đoạn chat khi nhấn giữ"
+                    : "Preview chat on long press";
+                ZaloUi.toggleRow(
+                    list, context, chatPreviewLabel, "chat_view",
+                    prefs.getBoolean(
+                        AquaPrefs.PREVIEW_CHAT_ON_LONG_PRESS,
+                        AquaPrefs.DEFAULT_PREVIEW_CHAT_ON_LONG_PRESS
+                    ),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaPrefs.PREVIEW_CHAT_ON_LONG_PRESS, checked).apply()
+                );
+            }
 
             if ((features & FEATURE_CALL_CONFIRMATION) != 0) {
                 String callConfirmLabel = vietnamese
