@@ -70,4 +70,8 @@ public final class MessengerSettings {
     public static void attachLiquidGlass(Activity activity, ViewGroup container) {
         MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_LIQUID_GLASS);
     }
+
+    public static void attachRecalledMessages(Activity activity, ViewGroup container) {
+        MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_RECALLED_MESSAGES);
+    }
 }

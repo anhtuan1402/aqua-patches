@@ -213,6 +213,7 @@ val previewChatOnLongPressPatch = patch(
         var msgTextField = ""
         var msgSenderField = ""
         var msgTimeField = ""
+        var msgDisplayMethod = ""
         ChatContentToStringFingerprint.matchOrNull()?.let { msgMatch ->
             val toStrMethod = msgMatch.method
             val msgDesc = toStrMethod.definingClass
@@ -249,6 +250,24 @@ val previewChatOnLongPressPatch = patch(
                 Opcode.IGET_OBJECT,
                 "Ljava/lang/String;",
             )
+
+            // Display-text getter b2(Z)String: wraps type-specific text selection in a single try/catch
+            // and starts with TextUtils.isEmpty(...) on the caption. Returns the human-readable text
+            // for text messages (null for stickers/photos/files whose msg field is raw JSON).
+            msgDisplayMethod = msgMatch.classDef.methods.firstOrNull { m ->
+                if (m.returnType != "Ljava/lang/String;" || m.parameterTypes.size != 1 ||
+                    m.parameterTypes[0].toString() != "Z"
+                ) {
+                    return@firstOrNull false
+                }
+                val impl = m.implementation ?: return@firstOrNull false
+                impl.tryBlocks.size == 1 && impl.instructions.any { insn ->
+                    insn.opcode == Opcode.INVOKE_STATIC &&
+                        ((insn as ReferenceInstruction).reference as? MethodReference)?.let { ref ->
+                            ref.definingClass == "Landroid/text/TextUtils;" && ref.name == "isEmpty"
+                        } == true
+                }
+            }?.name.orEmpty()
         }
 
         // Bake resolved obfuscated symbol names into ChatPreview.
@@ -279,6 +298,7 @@ val previewChatOnLongPressPatch = patch(
         bake("msgTextFieldName", msgTextField)
         bake("msgSenderFieldName", msgSenderField)
         bake("msgTimeFieldName", msgTimeField)
+        bake("msgDisplayMethodName", msgDisplayMethod)
 
         // Hook enter animation: if ChatPreview renders the Peek & Pop preview, skip default enter.
         enterMethod.addInstructions(

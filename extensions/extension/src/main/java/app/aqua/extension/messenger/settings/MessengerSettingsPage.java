@@ -48,6 +48,7 @@ public final class MessengerSettingsPage {
     static final int FEATURE_DISABLE_UPDATES = 1 << 12;
     static final int FEATURE_PATCH_UPDATES = 1 << 13;
     static final int FEATURE_LIQUID_GLASS = 1 << 14;
+    static final int FEATURE_RECALLED_MESSAGES = 1 << 15;
 
     private MessengerSettingsPage() { }
 
@@ -337,10 +338,25 @@ public final class MessengerSettingsPage {
 
         // 1. Privacy
         int privacyMask = FEATURE_READ_RECEIPTS | FEATURE_TYPING_INDICATOR | FEATURE_ANONYMOUS_STORY
-            | FEATURE_SCREENSHOT_DETECTION | FEATURE_ALLOW_SCREENSHOTS;
+            | FEATURE_SCREENSHOT_DETECTION | FEATURE_ALLOW_SCREENSHOTS | FEATURE_RECALLED_MESSAGES;
         if ((features & privacyMask) != 0) {
             MessengerUi.addCategoryHeader(content, activity, vi ? "Quyền riêng tư" : "Privacy", dark);
             LinearLayout card = MessengerUi.createGroupCard(content, activity, dark);
+
+            if ((features & FEATURE_RECALLED_MESSAGES) != 0) {
+                MessengerUi.addToggleRow(
+                    card, activity,
+                    vi ? "Giữ & khôi phục tin nhắn đã thu hồi" : "Keep & restore recalled messages",
+                    vi ? "Lưu tạm nội dung tin nhắn và tự động khôi phục lại nếu đối phương thu hồi (kể cả khi chưa mở đoạn chat)."
+                        : "Caches received messages and restores their content if the sender unsends them.",
+                    prefs.getBoolean(
+                        MessengerPrefs.KEEP_RECALLED_MESSAGES,
+                        MessengerPrefs.DEFAULT_KEEP_RECALLED_MESSAGES
+                    ),
+                    true, dark,
+                    enabled -> prefs.edit().putBoolean(MessengerPrefs.KEEP_RECALLED_MESSAGES, enabled).apply()
+                );
+            }
 
             if ((features & FEATURE_READ_RECEIPTS) != 0) {
                 MessengerUi.addToggleRow(

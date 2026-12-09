@@ -87,6 +87,7 @@ public final class ChatPreview {
     private static String msgTextFieldName() { return ""; }
     private static String msgSenderFieldName() { return ""; }
     private static String msgTimeFieldName() { return ""; }
+    private static String msgDisplayMethodName() { return ""; }
 
     // ---- Lifecycle hooks invoked from ConversationContextMenuView ----
 
@@ -195,8 +196,8 @@ public final class ChatPreview {
             PREVIEW_CARDS.put(menuView, new WeakReference<>(previewCard));
 
             // Position & style Zalo's native action popover directly beneath the preview card.
-            styleAndPositionPopover(context, popoverView, sideMargin, startY + cardHeight + cardMenuGap,
-                screenW, screenH - bottomInset - verticalPad, popoverW, popoverH, dark);
+            styleAndPositionPopover(context, rootGroup, popoverView, previewCard, sideMargin,
+                startY + cardHeight + cardMenuGap, screenW, screenH - bottomInset - verticalPad, popoverH);
 
             // Haptic feedback like iOS 3D Touch / Haptic Touch Peek.
             try {
@@ -231,17 +232,20 @@ public final class ChatPreview {
                 .start();
 
             popoverView.setVisibility(View.VISIBLE);
+            final float popTx = popoverView.getTranslationX();
+            final float popTy = popoverView.getTranslationY();
             popoverView.setPivotX(popoverW * 0.25f);
             popoverView.setPivotY(0f);
             popoverView.setAlpha(0f);
             popoverView.setScaleX(0.88f);
             popoverView.setScaleY(0.88f);
-            popoverView.setTranslationY(-dp(context, 10));
+            popoverView.setTranslationY(popTy - dp(context, 10));
             popoverView.animate()
                 .alpha(1f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .translationY(0f)
+                .translationX(popTx)
+                .translationY(popTy)
                 .setStartDelay(55L)
                 .setDuration(250L)
                 .setInterpolator(new OvershootInterpolator(0.75f))
@@ -534,33 +538,59 @@ public final class ChatPreview {
 
     private static void styleAndPositionPopover(
         Context context,
+        ViewGroup rootGroup,
         View popoverView,
+        View previewCard,
         int leftMargin,
         int topY,
         int screenW,
         int maxBottomY,
-        int popoverW,
-        int popoverH,
-        boolean dark
+        int popoverH
     ) {
         int clampedY = Math.min(topY, Math.max(dp(context, 32), maxBottomY - popoverH));
-        int targetX = leftMargin;
-        if (popoverW > 0 && targetX + popoverW > screenW - leftMargin) {
-            targetX = Math.max(dp(context, 8), screenW - popoverW - leftMargin);
-        }
 
-        // Override native layout margins/translation cleanly so PopoverView sits right under the card.
-        ViewGroup.LayoutParams lp = popoverView.getLayoutParams();
-        if (lp instanceof ViewGroup.MarginLayoutParams) {
-            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-            mlp.leftMargin = 0;
-            mlp.topMargin = 0;
-            mlp.rightMargin = 0;
-            mlp.bottomMargin = 0;
-            popoverView.setLayoutParams(mlp);
-        }
-        popoverView.setX(targetX);
-        popoverView.setY(clampedY);
+        // NOTE: never touch the popover's LayoutParams - resetting its margins triggers a relayout that
+        // moves it back to the left/top edge while our translation is still applied (=> overlap bug).
+        // Instead move it purely with translation, computed from its current laid-out window position.
+        final int finalY = clampedY;
+        final Runnable reposition = new Runnable() {
+            @Override
+            public void run() {
+                popoverView.setTranslationX(0f);
+                popoverView.setTranslationY(0f);
+                int pw = popoverView.getWidth();
+                int targetX = leftMargin;
+                if (pw > 0 && targetX + pw > screenW - leftMargin) {
+                    targetX = Math.max(dp(context, 8), screenW - pw - leftMargin);
+                }
+                int[] rootLoc = new int[2];
+                int[] popLoc = new int[2];
+                rootGroup.getLocationInWindow(rootLoc);
+                // Temporarily neutralise scale so window location reflects the layout position.
+                float sx = popoverView.getScaleX();
+                float sy = popoverView.getScaleY();
+                popoverView.setScaleX(1f);
+                popoverView.setScaleY(1f);
+                popoverView.getLocationInWindow(popLoc);
+                popoverView.setScaleX(sx);
+                popoverView.setScaleY(sy);
+                popoverView.setTranslationX((rootLoc[0] + targetX) - popLoc[0]);
+                popoverView.setTranslationY((rootLoc[1] + finalY) - popLoc[1]);
+            }
+        };
+        reposition.run();
+        popoverView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if (previewCard.getParent() == null) {
+                    v.removeOnLayoutChangeListener(this);
+                    return;
+                }
+                if (l != ol || t != ot || r - l != or - ol || b - t != ob - ot) {
+                    v.post(reposition);
+                }
+            }
+        });
         popoverView.setElevation(dp(context, 16));
 
         float menuRadius = dp(context, 20);
@@ -671,11 +701,8 @@ public final class ChatPreview {
         String selfUid = ZaloEnv.currentAccount();
         SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
         for (Object msgObj : rawItems) {
-            String text = asString(readField(msgObj, textField));
-            if (text != null) text = text.trim();
-            if (TextUtils.isEmpty(text)) {
-                text = vi ? "[Tin nhắn phương tiện / đính kèm]" : "[Media / Attachment]";
-            }
+            String text = describeMessage(msgObj, textField, vi);
+            if (TextUtils.isEmpty(text)) continue;
             String sender = !senderField.isEmpty() ? asString(readField(msgObj, senderField)) : null;
             boolean outgoing = selfUid != null && !selfUid.isEmpty() && selfUid.equals(sender);
 
@@ -688,6 +715,74 @@ public final class ChatPreview {
             }
             out.add(new PreviewMessage(text, outgoing, timeLabel));
         }
+    }
+
+    /**
+     * Produces human-readable text for a Zalo ChatContent. Text messages use Zalo's own display getter;
+     * rich messages (stickers, photos, files, links) store raw JSON in the msg field, so those are
+     * decoded into a short label or their title/caption.
+     */
+    private static String describeMessage(Object msgObj, String textField, boolean vi) {
+        String display = null;
+        String methodName = msgDisplayMethodName();
+        if (!methodName.isEmpty()) {
+            try {
+                Method m = msgObj.getClass().getDeclaredMethod(methodName, boolean.class);
+                m.setAccessible(true);
+                Object r = m.invoke(msgObj, Boolean.FALSE);
+                if (r instanceof String) display = ((String) r).trim();
+            } catch (Throwable ignored) { }
+        }
+        if (!TextUtils.isEmpty(display) && !looksLikeJson(display)) return display;
+
+        String raw = asString(readField(msgObj, textField));
+        if (raw != null) raw = raw.trim();
+        String json = looksLikeJson(display) ? display : (looksLikeJson(raw) ? raw : null);
+        if (json != null) {
+            String fromJson = describeJson(json, vi);
+            if (!TextUtils.isEmpty(fromJson)) return fromJson;
+        }
+        if (!TextUtils.isEmpty(raw)) return raw;
+        if (!TextUtils.isEmpty(display)) return display;
+        return vi ? "[Tin nhắn phương tiện / đính kèm]" : "[Media / Attachment]";
+    }
+
+    private static boolean looksLikeJson(String s) {
+        if (s == null || s.length() < 2) return false;
+        char c = s.charAt(0);
+        char e = s.charAt(s.length() - 1);
+        return (c == '{' && e == '}') || (c == '[' && e == ']');
+    }
+
+    private static String describeJson(String json, boolean vi) {
+        try {
+            if (json.charAt(0) == '[') return vi ? "[Tin nhắn nhiều phần]" : "[Multi-part message]";
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            String[] textKeys = {"msg", "text", "content", "caption", "title", "description"};
+            for (String k : textKeys) {
+                String v = o.optString(k, "").trim();
+                if (!v.isEmpty() && !looksLikeJson(v) && !v.startsWith("http")) {
+                    boolean isFileOrImg = o.has("href") || o.has("thumb") || o.has("fileName");
+                    if (o.has("fileName")) return (vi ? "[Tệp] " : "[File] ") + v;
+                    return isFileOrImg ? (vi ? "[Hình ảnh] " : "[Photo] ") + v : v;
+                }
+            }
+            if (o.has("fileName")) {
+                String n = o.optString("fileName", "");
+                return (vi ? "[Tệp] " : "[File] ") + n;
+            }
+            if (o.has("catId") || o.has("stickerId") || (o.has("id") && o.has("type"))) {
+                return vi ? "[Sticker]" : "[Sticker]";
+            }
+            if (o.has("duration")) return vi ? "[Tin nhắn thoại / video]" : "[Voice / video message]";
+            if (o.has("lat") || o.has("lng") || o.has("latitude")) return vi ? "[Vị trí]" : "[Location]";
+            if (o.has("href") || o.has("thumb")) {
+                String href = o.optString("href", "");
+                boolean link = href.startsWith("http") && !o.has("thumb");
+                return link ? href : (vi ? "[Hình ảnh]" : "[Photo]");
+            }
+        } catch (Throwable ignored) { }
+        return null;
     }
 
     private static long readLongField(Object obj, String fieldName) {
