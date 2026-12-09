@@ -3,5 +3,5 @@ extension {
 }
 
 android {
-    namespace = "app.zeplao.extension"
+    namespace = "app.aquamorphe.extension"
 }

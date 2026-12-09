@@ -1,4 +1,4 @@
-rootProject.name = "zeplaopatch"
+rootProject.name = "aquamorphe"
 
 pluginManagement {
     repositories {

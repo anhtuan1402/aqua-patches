@@ -1,4 +1,4 @@
-# 👋🧩 Zeplao Patches
+# 👋🧩 AquaMorphe Patches
 
 Custom Morphe Patches by anhtuan1402.
 
@@ -8,16 +8,16 @@ Patches for apps I like.
 
 ### How to use these patches
 
-Click the button below, or manually add this repo url to Morphe Manager: https://github.com/anhtuan1402/zeplaopatch
+Click the button below, or manually add this repo url to Morphe Manager: https://github.com/anhtuan1402/aquamorphe
 
-<a href="https://morphe.software/add-source?github=anhtuan1402/zeplaopatch">
+<a href="https://morphe.software/add-source?github=anhtuan1402/aquamorphe">
   <img src=".github/assets/add-to-morphe.svg" alt="Add to Morphe" height="48">
 </a>
 
 ## 🩹 Patches list
 
 <!-- PATCHES_START -->
-> **[v1.0.1](https://github.com/anhtuan1402/zeplaopatch/releases/tag/v1.0.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**10 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.0.1](https://github.com/anhtuan1402/aquamorphe/releases/tag/v1.0.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**10 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
@@ -35,4 +35,4 @@ See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation
 
 ## 📜 License
 
-Zeplao Patches are licensed under the [GNU General Public License v3.0](LICENSE)
+AquaMorphe Patches are licensed under the [GNU General Public License v3.0](LICENSE)

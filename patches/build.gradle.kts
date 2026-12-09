@@ -10,16 +10,16 @@ plugins {
     alias(libs.plugins.animalsniffer)
 }
 
-group = "app.zeplao"
+group = "app.aquamorphe"
 
 patches {
     about {
-        name = "Zeplao Patches"
+        name = "AquaMorphe Patches"
         description = "Patches for apps I like"
-        source = "git@github.com:anhtuan1402/zeplaopatch.git"
+        source = "git@github.com:anhtuan1402/aquamorphe.git"
         author = "anhtuan1402"
-        contact = "https://github.com/anhtuan1402/zeplaopatch/issues"
-        website = "https://github.com/anhtuan1402/zeplaopatch"
+        contact = "https://github.com/anhtuan1402/aquamorphe/issues"
+        website = "https://github.com/anhtuan1402/aquamorphe"
         license = "GPLv3"
     }
 }
