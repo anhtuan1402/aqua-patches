@@ -5,6 +5,10 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.util.Log;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Locale;
+
 /** Reflection helpers for Zalo's runtime: app context, signed-in account, language. */
 public final class ZaloEnv {
     private static final String TAG = "AquaMorpheEnv";
@@ -44,14 +48,32 @@ public final class ZaloEnv {
         return current instanceof Activity ? (Activity) current : null;
     }
 
+    // Populated by AquaMorpheSettingsCore from SettingLanguageView so obfuscated renames never break.
+    private static String languageClass() {
+        return "";
+    }
+
+    private static String languageField() {
+        return "";
+    }
+
     public static boolean isVietnamese(Context context) {
-        try {
-            Object language = Class.forName("z0r").getField("b").get(null);
-            if ("vi".equals(language)) return true;
-            if ("en".equals(language)) return false;
-        } catch (ReflectiveOperationException | SecurityException ignored) {
-            // Fall back to system locale.
+        String className = languageClass();
+        String fieldName = languageField();
+        if (!className.isEmpty() && !fieldName.isEmpty()) {
+            try {
+                Field field = Class.forName(className).getField(fieldName);
+                if (Modifier.isStatic(field.getModifiers())) {
+                    Object language = field.get(null);
+                    if ("vi".equals(language)) return true;
+                    if ("en".equals(language)) return false;
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                // Fall back to system locale.
+            }
         }
-        return context != null && "vi".equals(context.getResources().getConfiguration().locale.getLanguage());
+        if (context == null) return false;
+        Locale locale = context.getResources().getConfiguration().locale;
+        return locale != null && "vi".equals(locale.getLanguage());
     }
 }
