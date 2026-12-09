@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-09T15:52:49",
-  "description": "## [1.6.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.5.0...v1.6.0) (2026-12-09)\n\n### ✨ New Features\n\n* **Zalo, Messenger:** Add Zalo long-press chat preview, fix Messenger Settings crash, and upgrade Messenger Peek & Pop preview ([dcff8b1](https://github.com/anhtuan1402/aqua-patches/commit/dcff8b1b24e33f6b807629f77291dbd3233abc4c))",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.6.0/patches-1.6.0.mpp",
+  "created_at": "2026-12-09T16:01:58",
+  "description": "## [1.6.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.6.0...v1.6.1) (2026-12-09)\n\n### 🐛 Bug Fixes\n\n* **Messenger, Zalo:** Fix sequential filter order and accessFlags in chat preview fingerprints ([f8e5300](https://github.com/anhtuan1402/aqua-patches/commit/f8e5300e47d28e8e408e16b2542c593b894d0982))",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.6.1/patches-1.6.1.mpp",
   "signature_download_url": "",
-  "version": "1.6.0"
+  "version": "1.6.1"
 }
