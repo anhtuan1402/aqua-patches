@@ -8,12 +8,13 @@ import android.graphics.Canvas;
 import android.graphics.Outline;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
@@ -22,6 +23,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.WeakHashMap;
 
@@ -31,14 +35,19 @@ import app.aqua.extension.messenger.shared.MessengerUi;
 
 /**
  * Controls Messenger long-press chat preview unlocking (including E2EE and Message Requests),
- * bigger preview dimensions, and iPhone-style Peek & Pop aesthetics (live blurred backdrop,
- * tactile haptic feedback, 24dp rounded floating card, frosted action pill, and spring animations).
+ * bigger preview dimensions, and authentic iPhone-style Peek & Pop UX:
+ * - Live blurred backdrop with tactile haptic feedback
+ * - Pronounced spring zoom-in on Peek and smooth zoom-out shrink on dismiss
+ * - Read-only vertical scrolling inside the preview card (while quick tap still Pops into chat)
+ * - Compact 4-item native Messenger action menu (preserves Messenger's native styling untouched)
  */
 @SuppressWarnings("unused")
 public final class MessengerChatPreview {
     private static final String TAG = "AquaMsgPreview";
     private static final int BLUR_OVERLAY_TAG = 0x7E5A7301;
-    private static final int STYLED_MENU_TAG = 0x7E5A7302;
+    private static final int SCROLL_HOOK_TAG = 0x7E5A7303;
+    private static final int DISMISS_HOOK_TAG = 0x7E5A7304;
+    private static final int MAX_IOS_MENU_ITEMS = 4;
 
     private static final WeakHashMap<Object, WeakReference<View>> ROOT_VIEWS = new WeakHashMap<>();
     private static final WeakHashMap<Object, WeakReference<View>> BLURRED_TARGETS = new WeakHashMap<>();
@@ -89,6 +98,62 @@ public final class MessengerChatPreview {
         return reason;
     }
 
+    /**
+     * Trims Messenger's long-press action list down to a compact iPhone-style set of up to 4
+     * essential actions (Unread/Read, Mute, Accept/Restrict/Archive, Delete) while letting
+     * Messenger render the menu 100% natively.
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static List trimActionMenuItems(List original) {
+        if (original == null || original.size() <= MAX_IOS_MENU_ITEMS || !previewOnLongPressEnabled()) {
+            return original;
+        }
+        try {
+            Object markUnreadItem = null;
+            Object muteItem = null;
+            Object acceptItem = null;
+            Object archiveOrRestrictItem = null;
+            Object deleteItem = null;
+            List<Object> others = new ArrayList<>();
+
+            for (Object item : original) {
+                if (item == null) continue;
+                String label = extractItemLabel(item).toLowerCase(Locale.ROOT);
+                if (deleteItem == null && matchesAny(label, "delete", "xóa", "xoá", "remove")) {
+                    deleteItem = item;
+                } else if (markUnreadItem == null && matchesAny(label, "unread", "mark as read", "chưa đọc", "đã đọc")) {
+                    markUnreadItem = item;
+                } else if (muteItem == null && matchesAny(label, "mute", "unmute", "tắt thông báo", "bật thông báo", "tắt tiếng")) {
+                    muteItem = item;
+                } else if (acceptItem == null && matchesAny(label, "accept", "chấp nhận")) {
+                    acceptItem = item;
+                } else if (archiveOrRestrictItem == null && matchesAny(label, "restrict", "archive", "ignore", "hạn chế", "lưu trữ", "bỏ qua")) {
+                    archiveOrRestrictItem = item;
+                } else {
+                    others.add(item);
+                }
+            }
+
+            List<Object> compact = new ArrayList<>(MAX_IOS_MENU_ITEMS);
+            if (acceptItem != null) compact.add(acceptItem);
+            if (markUnreadItem != null && compact.size() < MAX_IOS_MENU_ITEMS) compact.add(markUnreadItem);
+            if (muteItem != null && compact.size() < MAX_IOS_MENU_ITEMS) compact.add(muteItem);
+            if (archiveOrRestrictItem != null && compact.size() < MAX_IOS_MENU_ITEMS - (deleteItem != null ? 1 : 0)) {
+                compact.add(archiveOrRestrictItem);
+            }
+            for (Object extra : others) {
+                if (compact.size() >= MAX_IOS_MENU_ITEMS - (deleteItem != null ? 1 : 0)) break;
+                compact.add(extra);
+            }
+            if (deleteItem != null && compact.size() < MAX_IOS_MENU_ITEMS) {
+                compact.add(deleteItem);
+            }
+            return compact.isEmpty() ? original : compact;
+        } catch (Throwable ignored) {
+            return original;
+        }
+    }
+
     /** Expands InboxThreadPreviewDialogFragment width when Bigger Chat Preview is enabled. */
     public static int adjustWidth(Context context, int originalWidth) {
         if (context == null) return originalWidth;
@@ -99,7 +164,6 @@ public final class MessengerChatPreview {
                 int target = dm.widthPixels - sideMarginPx;
                 return Math.max(originalWidth, target);
             }
-            // Even without Bigger Preview, match iPhone's crisp ~92% card width.
             int iosTarget = Math.round(dm.widthPixels * 0.92f);
             return Math.max(originalWidth, iosTarget);
         } catch (Throwable ignored) {
@@ -134,8 +198,8 @@ public final class MessengerChatPreview {
 
     /**
      * Called right before InboxThreadPreviewDialogFragment.onCreateView returns its root view.
-     * Upgrades card corners to 24dp iOS Peek geometry, styles the scrim & action menu pill,
-     * and watches for lazily attached action menus.
+     * Prepares iPhone Peek card geometry, enables read-only inner chat scrolling, attaches smooth
+     * zoom-out dismiss on scrim tap, and keeps Messenger's native action menu look intact.
      */
     public static void onPreviewViewCreated(Object fragment, View rootView) {
         if (fragment == null || !(rootView instanceof ViewGroup)) return;
@@ -145,7 +209,6 @@ public final class MessengerChatPreview {
             Context ctx = root.getContext();
             boolean dark = MessengerEnv.isDarkMode(ctx);
 
-            // Child 0 = dim scrim, Child 1 = vertical LinearLayout (child 0 = previewCard, child 1 = actionMenu).
             if (root.getChildCount() >= 1) {
                 View scrim = root.getChildAt(0);
                 if (scrim != null) {
@@ -159,19 +222,25 @@ public final class MessengerChatPreview {
                 container.setClipToPadding(false);
 
                 if (container.getChildCount() >= 1) {
-                    stylePreviewCard(container.getChildAt(0), ctx, dark);
+                    View previewCard = container.getChildAt(0);
+                    stylePreviewCard(previewCard, ctx, dark);
+                    enablePreviewScrolling(previewCard);
+                    // Start shrunk & hidden so there is zero full-size flash before spring zoom-in.
+                    previewCard.setScaleX(0.68f);
+                    previewCard.setScaleY(0.68f);
+                    previewCard.setAlpha(0f);
                 }
                 if (container.getChildCount() >= 2) {
-                    styleActionMenu(container.getChildAt(1), ctx, dark);
+                    adjustActionMenuSpacing(container.getChildAt(1), ctx);
                 }
 
-                // Messenger may build and add the action menu asynchronously in A0H after onCreateView.
+                // Messenger builds and attaches the native action menu lazily in A0H.
                 container.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
                     @Override
                     public void onChildViewAdded(View parent, View child) {
                         if (child != null && parent instanceof ViewGroup
                             && ((ViewGroup) parent).indexOfChild(child) >= 1) {
-                            styleActionMenu(child, ctx, dark);
+                            adjustActionMenuSpacing(child, ctx);
                         }
                     }
 
@@ -179,14 +248,16 @@ public final class MessengerChatPreview {
                     public void onChildViewRemoved(View parent, View child) { }
                 });
             }
+
+            attachSmoothZoomOutOnScrimTap(fragment, root, container, ctx);
         } catch (Throwable failure) {
-            Log.w(TAG, "Unable to style iPhone preview views", failure);
+            Log.w(TAG, "Unable to prepare iPhone preview views", failure);
         }
     }
 
     /**
      * Called when InboxThreadPreviewDialogFragment reveals the preview (A0J).
-     * Applies iOS-style live backdrop blur, tactile haptic feedback, and spring Peek & Pop motion.
+     * Runs authentic iPhone Peek & Pop spring zoom-in, live backdrop blur, and haptic feedback.
      */
     public static void onPreviewReveal(Object fragment) {
         if (fragment == null) return;
@@ -198,7 +269,7 @@ public final class MessengerChatPreview {
             Context ctx = root.getContext();
             boolean dark = MessengerEnv.isDarkMode(ctx);
 
-            // 1. Live backdrop blur on host Activity window (API 31+ RenderEffect, API 28-30 snapshot blur).
+            // 1. Live backdrop blur on host Activity window.
             applyBackdropBlur(fragment, root, ctx, dark);
 
             // 2. Tactile iOS peek haptic feedback.
@@ -209,46 +280,63 @@ public final class MessengerChatPreview {
                 );
             } catch (Throwable ignored) { }
 
-            // 3. Spring Peek & Pop animation on the preview card and staggered action menu.
             ViewGroup container = findPreviewContainer(root);
             if (container == null) return;
 
             View previewCard = container.getChildCount() >= 1 ? container.getChildAt(0) : null;
             View actionMenu = container.getChildCount() >= 2 ? container.getChildAt(1) : null;
 
+            // 3. Pronounced iPhone spring zoom-in on the preview card (0.68x -> 1.0x with gentle overshoot).
             if (previewCard != null) {
                 stylePreviewCard(previewCard, ctx, dark);
-                float liftPx = MessengerUi.dp(ctx, 18);
-                previewCard.setScaleX(0.86f);
-                previewCard.setScaleY(0.86f);
-                previewCard.setTranslationY(liftPx);
-                previewCard.setAlpha(0.01f);
-                previewCard.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setDuration(290L)
-                    .setInterpolator(new OvershootInterpolator(1.08f))
-                    .start();
+                enablePreviewScrolling(previewCard);
+                previewCard.post(() -> {
+                    int w = previewCard.getWidth();
+                    int h = previewCard.getHeight();
+                    if (w > 0 && h > 0) {
+                        previewCard.setPivotX(w * 0.5f);
+                        previewCard.setPivotY(h * 0.5f);
+                    }
+                    previewCard.animate().cancel();
+                    previewCard.setScaleX(0.68f);
+                    previewCard.setScaleY(0.68f);
+                    previewCard.setTranslationY(MessengerUi.dp(ctx, 28));
+                    previewCard.setAlpha(0.01f);
+                    previewCard.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .translationY(0f)
+                        .alpha(1f)
+                        .setDuration(330L)
+                        .setInterpolator(new OvershootInterpolator(1.15f))
+                        .start();
+                });
             }
 
+            // 4. Staggered spring zoom-in on Messenger's native action menu (0.78x -> 1.0x).
             if (actionMenu != null) {
-                styleActionMenu(actionMenu, ctx, dark);
-                float dropPx = -MessengerUi.dp(ctx, 14);
-                actionMenu.setScaleX(0.90f);
-                actionMenu.setScaleY(0.90f);
-                actionMenu.setTranslationY(dropPx);
-                actionMenu.setAlpha(0f);
-                actionMenu.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setStartDelay(55L)
-                    .setDuration(240L)
-                    .setInterpolator(new OvershootInterpolator(0.92f))
-                    .start();
+                adjustActionMenuSpacing(actionMenu, ctx);
+                actionMenu.post(() -> {
+                    int mw = actionMenu.getWidth();
+                    if (mw > 0) {
+                        actionMenu.setPivotX(mw * 0.5f);
+                        actionMenu.setPivotY(0f);
+                    }
+                    actionMenu.animate().cancel();
+                    actionMenu.setScaleX(0.78f);
+                    actionMenu.setScaleY(0.78f);
+                    actionMenu.setTranslationY(-MessengerUi.dp(ctx, 14));
+                    actionMenu.setAlpha(0f);
+                    actionMenu.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .translationY(0f)
+                        .alpha(1f)
+                        .setStartDelay(65L)
+                        .setDuration(260L)
+                        .setInterpolator(new OvershootInterpolator(0.95f))
+                        .start();
+                });
             }
 
             if (root.getChildCount() >= 1) {
@@ -273,15 +361,244 @@ public final class MessengerChatPreview {
     public static void onPreviewDismissed(Object fragment) {
         if (fragment == null) return;
         try {
-            WeakReference<View> targetRef = BLURRED_TARGETS.remove(fragment);
-            if (targetRef != null) {
-                View target = targetRef.get();
-                if (target != null && Build.VERSION.SDK_INT >= 31) {
-                    target.setRenderEffect(null);
-                }
-            }
+            clearBlur(fragment);
             ROOT_VIEWS.remove(fragment);
         } catch (Throwable ignored) { }
+    }
+
+    private static void clearBlur(Object fragment) {
+        WeakReference<View> targetRef = BLURRED_TARGETS.remove(fragment);
+        if (targetRef != null) {
+            View target = targetRef.get();
+            if (target != null && Build.VERSION.SDK_INT >= 31) {
+                target.setRenderEffect(null);
+            }
+        }
+    }
+
+    /**
+     * Enables smooth vertical scrolling of the real chat message list inside the preview card
+     * while preserving quick tap-to-open ("Pop") and preventing accidental taps on message items.
+     */
+    private static void enablePreviewScrolling(View previewCard) {
+        if (!(previewCard instanceof ViewGroup)) return;
+        ViewGroup cardGroup = (ViewGroup) previewCard;
+        if (cardGroup.getChildCount() < 2) return;
+
+        final View contentHost = cardGroup.getChildAt(0);
+        View overlayCandidate = null;
+        for (int i = cardGroup.getChildCount() - 1; i >= 1; i--) {
+            View child = cardGroup.getChildAt(i);
+            if (child != null && !(child instanceof ViewGroup)) {
+                overlayCandidate = child;
+                break;
+            }
+        }
+        if (overlayCandidate == null || Boolean.TRUE.equals(overlayCandidate.getTag(SCROLL_HOOK_TAG))) {
+            return;
+        }
+
+        final View overlay = overlayCandidate;
+        overlay.setTag(SCROLL_HOOK_TAG, Boolean.TRUE);
+        final int touchSlop = ViewConfiguration.get(overlay.getContext()).getScaledTouchSlop();
+
+        overlay.setOnTouchListener(new View.OnTouchListener() {
+            private float downX;
+            private float downY;
+            private boolean dragging;
+            private View scrollTarget;
+            private final int[] overlayLoc = new int[2];
+            private final int[] targetLoc = new int[2];
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downX = event.getX();
+                    downY = event.getY();
+                    dragging = false;
+                    scrollTarget = findScrollableChild(contentHost);
+                    if (scrollTarget != null) {
+                        forwardToTarget(overlay, scrollTarget, event, overlayLoc, targetLoc);
+                    }
+                    return true;
+                }
+
+                if (action == MotionEvent.ACTION_MOVE) {
+                    float dx = Math.abs(event.getX() - downX);
+                    float dy = Math.abs(event.getY() - downY);
+                    if (!dragging && dy > touchSlop && dy >= dx * 0.7f) {
+                        dragging = true;
+                        if (scrollTarget == null) {
+                            scrollTarget = findScrollableChild(contentHost);
+                        }
+                    }
+                    if (scrollTarget != null) {
+                        forwardToTarget(overlay, scrollTarget, event, overlayLoc, targetLoc);
+                    }
+                    return true;
+                }
+
+                if (action == MotionEvent.ACTION_UP) {
+                    if (dragging) {
+                        if (scrollTarget != null) {
+                            forwardToTarget(overlay, scrollTarget, event, overlayLoc, targetLoc);
+                        }
+                        dragging = false;
+                        scrollTarget = null;
+                        return true;
+                    }
+                    // Quick tap without scrolling -> cancel scroll target and Pop into full chat.
+                    if (scrollTarget != null) {
+                        MotionEvent cancel = MotionEvent.obtain(event);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        forwardToTarget(overlay, scrollTarget, cancel, overlayLoc, targetLoc);
+                        cancel.recycle();
+                        scrollTarget = null;
+                    }
+                    overlay.performClick();
+                    return true;
+                }
+
+                if (action == MotionEvent.ACTION_CANCEL) {
+                    if (scrollTarget != null) {
+                        forwardToTarget(overlay, scrollTarget, event, overlayLoc, targetLoc);
+                    }
+                    dragging = false;
+                    scrollTarget = null;
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private static void forwardToTarget(
+        View source,
+        View target,
+        MotionEvent event,
+        int[] srcLoc,
+        int[] dstLoc
+    ) {
+        try {
+            source.getLocationOnScreen(srcLoc);
+            target.getLocationOnScreen(dstLoc);
+            MotionEvent copy = MotionEvent.obtain(event);
+            copy.offsetLocation(srcLoc[0] - dstLoc[0], srcLoc[1] - dstLoc[1]);
+            target.dispatchTouchEvent(copy);
+            copy.recycle();
+        } catch (Throwable ignored) { }
+    }
+
+    private static View findScrollableChild(View view) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return null;
+        if (view.canScrollVertically(-1) || view.canScrollVertically(1)) {
+            return view;
+        }
+        String cls = view.getClass().getName();
+        if (cls.contains("RecyclerView") || cls.contains("ListView") || cls.contains("ScrollView")) {
+            return view;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
+                View found = findScrollableChild(vg.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Plays a crisp iPhone-style zoom-out shrink animation when the user taps outside the preview
+     * card / menu to dismiss, then invokes Messenger's native root click dismiss handler.
+     */
+    private static void attachSmoothZoomOutOnScrimTap(
+        Object fragment,
+        ViewGroup root,
+        ViewGroup container,
+        Context ctx
+    ) {
+        if (root == null || container == null || Boolean.TRUE.equals(root.getTag(DISMISS_HOOK_TAG))) {
+            return;
+        }
+        root.setTag(DISMISS_HOOK_TAG, Boolean.TRUE);
+        final int touchSlop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+
+        root.setOnTouchListener(new View.OnTouchListener() {
+            private float downX;
+            private float downY;
+            private boolean dismissing;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (dismissing) return true;
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downX = event.getX();
+                    downY = event.getY();
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_UP) {
+                    float dx = Math.abs(event.getX() - downX);
+                    float dy = Math.abs(event.getY() - downY);
+                    if (dx <= touchSlop && dy <= touchSlop) {
+                        dismissing = true;
+                        runZoomOutAndDismiss(fragment, root, container, ctx);
+                        return true;
+                    }
+                }
+                return false;
+            }
+        });
+    }
+
+    private static void runZoomOutAndDismiss(
+        Object fragment,
+        ViewGroup root,
+        ViewGroup container,
+        Context ctx
+    ) {
+        clearBlur(fragment);
+        View previewCard = container.getChildCount() >= 1 ? container.getChildAt(0) : null;
+        View actionMenu = container.getChildCount() >= 2 ? container.getChildAt(1) : null;
+
+        if (actionMenu != null) {
+            actionMenu.animate().cancel();
+            actionMenu.animate()
+                .scaleX(0.80f)
+                .scaleY(0.80f)
+                .translationY(-MessengerUi.dp(ctx, 10))
+                .alpha(0f)
+                .setDuration(140L)
+                .setInterpolator(new DecelerateInterpolator(1.6f))
+                .start();
+        }
+        if (root.getChildCount() >= 1) {
+            View scrim = root.getChildAt(0);
+            if (scrim != null) {
+                scrim.animate().cancel();
+                scrim.animate().alpha(0f).setDuration(155L).start();
+            }
+        }
+        if (previewCard != null) {
+            previewCard.animate().cancel();
+            previewCard.animate()
+                .scaleX(0.70f)
+                .scaleY(0.70f)
+                .translationY(MessengerUi.dp(ctx, 20))
+                .alpha(0f)
+                .setDuration(165L)
+                .setInterpolator(new DecelerateInterpolator(1.8f))
+                .withEndAction(() -> {
+                    try {
+                        root.performClick();
+                    } catch (Throwable ignored) { }
+                })
+                .start();
+        } else {
+            root.performClick();
+        }
     }
 
     private static ViewGroup findPreviewContainer(ViewGroup root) {
@@ -312,42 +629,50 @@ public final class MessengerChatPreview {
         card.invalidateOutline();
     }
 
-    private static void styleActionMenu(View menu, Context ctx, boolean dark) {
+    /**
+     * Preserves Messenger's native action menu background, typography, icons, and theme completely,
+     * adjusting only top spacing between the preview card and the native menu.
+     */
+    private static void adjustActionMenuSpacing(View menu, Context ctx) {
         if (menu == null) return;
-        final float radius = MessengerUi.dp(ctx, 20);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(radius);
-        bg.setColor(dark ? 0xEB1E222B : 0xF2FFFFFF);
-        bg.setStroke(
-            Math.max(1, MessengerUi.dp(ctx, 1)),
-            dark ? 0x26FFFFFF : 0x1A000000
-        );
-        menu.setBackground(bg);
-        menu.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
-            }
-        });
-        menu.setClipToOutline(true);
-        menu.setElevation(MessengerUi.dp(ctx, 18));
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            menu.setOutlineAmbientShadowColor(dark ? 0xA6000000 : 0x26001A40);
-            menu.setOutlineSpotShadowColor(dark ? 0xCC000000 : 0x40001A40);
-        }
-
         ViewGroup.LayoutParams rawLp = menu.getLayoutParams();
         if (rawLp instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
-            int targetTop = MessengerUi.dp(ctx, 12);
+            int targetTop = MessengerUi.dp(ctx, 10);
             if (lp.topMargin != targetTop) {
                 lp.topMargin = targetTop;
                 menu.setLayoutParams(lp);
             }
         }
-        menu.setTag(STYLED_MENU_TAG, Boolean.TRUE);
-        menu.invalidateOutline();
+    }
+
+    private static String extractItemLabel(Object item) {
+        StringBuilder sb = new StringBuilder();
+        Class<?> cls = item.getClass();
+        while (cls != null && cls != Object.class) {
+            for (Field f : cls.getDeclaredFields()) {
+                if (f.getType() == String.class) {
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(item);
+                        if (v instanceof String && !((String) v).isEmpty()) {
+                            if (sb.length() > 0) sb.append(' ');
+                            sb.append((String) v);
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            }
+            cls = cls.getSuperclass();
+        }
+        return sb.toString();
+    }
+
+    private static boolean matchesAny(String text, String... keywords) {
+        if (text == null || text.isEmpty()) return false;
+        for (String kw : keywords) {
+            if (text.contains(kw)) return true;
+        }
+        return false;
     }
 
     private static void applyBackdropBlur(Object fragment, ViewGroup root, Context ctx, boolean dark) {

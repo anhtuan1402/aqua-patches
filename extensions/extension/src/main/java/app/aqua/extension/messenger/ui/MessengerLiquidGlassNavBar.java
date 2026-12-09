@@ -22,6 +22,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 
 import java.lang.ref.WeakReference;
@@ -199,6 +200,7 @@ public final class MessengerLiquidGlassNavBar {
             if (!holder.applied) return;
             if (r - l != or - ol || b - t != ob - ot) {
                 v.invalidateOutline();
+                updateFloatingOverlap(holder);
                 if (holder.glassDrawable != null) {
                     holder.glassDrawable.markDirty();
                 }
@@ -233,12 +235,29 @@ public final class MessengerLiquidGlassNavBar {
         boolean dark = MessengerEnv.isDarkMode(ctx);
         holder.applied = true;
 
-        // Find the sibling content view behind the tab bar for live backdrop refraction.
+        // Find the sibling content view behind the tab bar and detach the capsule into a true
+        // floating overlay so scrolling chats pass directly underneath the Liquid Glass bar.
         if (tabBar.getParent() instanceof ViewGroup) {
             ViewGroup parent = (ViewGroup) tabBar.getParent();
             parent.setClipChildren(false);
             parent.setClipToPadding(false);
+            if (parent.getParent() instanceof ViewGroup) {
+                ViewGroup grandParent = (ViewGroup) parent.getParent();
+                grandParent.setClipChildren(false);
+                grandParent.setClipToPadding(false);
+            }
+            if (!holder.savedParentBg) {
+                holder.origParentBackground = parent.getBackground();
+                holder.savedParentBg = true;
+            }
+            // Clear opaque parent dock background so content shows cleanly around the floating pill.
+            if (parent.getBackground() != null) {
+                parent.setBackground(null);
+            }
             View content = findBackdropContent(parent, tabBar);
+            if (content == null && parent.getParent() instanceof ViewGroup) {
+                content = findBackdropContent((ViewGroup) parent.getParent(), parent);
+            }
             if (content != null) {
                 holder.contentView = new WeakReference<>(content);
             }
@@ -262,29 +281,14 @@ public final class MessengerLiquidGlassNavBar {
         // Floating pill geometry + elevation + ambient/spot shadows.
         tabBar.setOutlineProvider(PILL_OUTLINE);
         tabBar.setClipToOutline(true);
-        tabBar.setElevation(MessengerUi.dp(ctx, 14));
+        tabBar.setElevation(MessengerUi.dp(ctx, 18));
+        tabBar.setTranslationZ(MessengerUi.dp(ctx, 6));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            tabBar.setOutlineAmbientShadowColor(dark ? 0x99000000 : 0x24002855);
-            tabBar.setOutlineSpotShadowColor(dark ? 0xC0000000 : 0x38002855);
+            tabBar.setOutlineAmbientShadowColor(dark ? 0xB3000000 : 0x2E002855);
+            tabBar.setOutlineSpotShadowColor(dark ? 0xD9000000 : 0x48002855);
         }
 
-        int hMargin = MessengerUi.dp(ctx, 14);
-        int extraLift = MessengerUi.dp(ctx, 8);
-        ViewGroup.LayoutParams rawLp = tabBar.getLayoutParams();
-        if (rawLp instanceof ViewGroup.MarginLayoutParams) {
-            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) rawLp;
-            int targetLeft = Math.max(holder.origMarginLeft, hMargin);
-            int targetRight = Math.max(holder.origMarginRight, hMargin);
-            int targetBottom = holder.origMarginBottom + extraLift;
-            if (lp.leftMargin != targetLeft
-                || lp.rightMargin != targetRight
-                || lp.bottomMargin != targetBottom) {
-                lp.leftMargin = targetLeft;
-                lp.rightMargin = targetRight;
-                lp.bottomMargin = targetBottom;
-                tabBar.setLayoutParams(lp);
-            }
-        }
+        updateFloatingOverlap(holder);
 
         // Remove opaque solid backgrounds on immediate inner wrappers if any so glass shows through.
         clearInnerOpaqueFill(tabBar);
@@ -293,6 +297,66 @@ public final class MessengerLiquidGlassNavBar {
         holder.glassDrawable.markDirty();
         tabBar.invalidateOutline();
         tabBar.invalidate();
+    }
+
+    private static void updateFloatingOverlap(Holder holder) {
+        View tabBar = holder.tabBar;
+        Context ctx = tabBar.getContext();
+        int hMargin = MessengerUi.dp(ctx, 18);
+        int extraLift = MessengerUi.dp(ctx, 12);
+        int barH = tabBar.getHeight() > 0 ? tabBar.getHeight() : MessengerUi.dp(ctx, 60);
+
+        ViewGroup.LayoutParams rawLp = tabBar.getLayoutParams();
+        if (rawLp instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) rawLp;
+            int targetLeft = Math.max(holder.origMarginLeft, hMargin);
+            int targetRight = Math.max(holder.origMarginRight, hMargin);
+            int targetBottom = holder.origMarginBottom + extraLift;
+            int targetTop = holder.origMarginTop;
+
+            ViewParent parent = tabBar.getParent();
+            boolean parentIsVerticalLl = parent instanceof android.widget.LinearLayout
+                && ((android.widget.LinearLayout) parent).getOrientation()
+                    == android.widget.LinearLayout.VERTICAL;
+            if (parentIsVerticalLl) {
+                targetTop = -(barH + extraLift);
+                tabBar.bringToFront();
+            } else if (parent instanceof ViewGroup) {
+                ViewGroup pGroup = (ViewGroup) parent;
+                // Handle thin bottom-bar wrapper nested inside a vertical LinearLayout.
+                if (pGroup.getHeight() > 0
+                    && pGroup.getHeight() <= MessengerUi.dp(ctx, 128)
+                    && pGroup.getParent() instanceof android.widget.LinearLayout
+                    && ((android.widget.LinearLayout) pGroup.getParent()).getOrientation()
+                        == android.widget.LinearLayout.VERTICAL
+                    && pGroup.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                    ViewGroup.MarginLayoutParams plp = (ViewGroup.MarginLayoutParams) pGroup.getLayoutParams();
+                    if (!holder.savedWrapperTopMargin) {
+                        holder.origWrapperTopMargin = plp.topMargin;
+                        holder.savedWrapperTopMargin = true;
+                    }
+                    int desiredWrapperTop = -(barH + extraLift);
+                    if (plp.topMargin != desiredWrapperTop) {
+                        plp.topMargin = desiredWrapperTop;
+                        pGroup.setLayoutParams(plp);
+                    }
+                    pGroup.bringToFront();
+                } else {
+                    tabBar.bringToFront();
+                }
+            }
+
+            if (lp.leftMargin != targetLeft
+                || lp.rightMargin != targetRight
+                || lp.bottomMargin != targetBottom
+                || lp.topMargin != targetTop) {
+                lp.leftMargin = targetLeft;
+                lp.rightMargin = targetRight;
+                lp.bottomMargin = targetBottom;
+                lp.topMargin = targetTop;
+                tabBar.setLayoutParams(lp);
+            }
+        }
     }
 
     private static void restoreStock(Holder holder) {
@@ -305,18 +369,34 @@ public final class MessengerLiquidGlassNavBar {
         }
         tabBar.setBackground(holder.origBackground);
         tabBar.setElevation(holder.origElevation);
+        tabBar.setTranslationZ(0f);
         tabBar.setOutlineProvider(holder.origOutlineProvider);
         tabBar.setClipToOutline(holder.origClipToOutline);
+        if (tabBar.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) tabBar.getParent();
+            if (holder.savedParentBg) {
+                parent.setBackground(holder.origParentBackground);
+            }
+            if (holder.savedWrapperTopMargin && parent.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams plp = (ViewGroup.MarginLayoutParams) parent.getLayoutParams();
+                if (plp.topMargin != holder.origWrapperTopMargin) {
+                    plp.topMargin = holder.origWrapperTopMargin;
+                    parent.setLayoutParams(plp);
+                }
+            }
+        }
 
         ViewGroup.LayoutParams rawLp = tabBar.getLayoutParams();
         if (rawLp instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) rawLp;
             if (lp.leftMargin != holder.origMarginLeft
                 || lp.rightMargin != holder.origMarginRight
-                || lp.bottomMargin != holder.origMarginBottom) {
+                || lp.bottomMargin != holder.origMarginBottom
+                || lp.topMargin != holder.origMarginTop) {
                 lp.leftMargin = holder.origMarginLeft;
                 lp.rightMargin = holder.origMarginRight;
                 lp.bottomMargin = holder.origMarginBottom;
+                lp.topMargin = holder.origMarginTop;
                 tabBar.setLayoutParams(lp);
             }
         }
@@ -431,7 +511,12 @@ public final class MessengerLiquidGlassNavBar {
         final int origMarginLeft;
         final int origMarginRight;
         final int origMarginBottom;
+        final int origMarginTop;
 
+        Drawable origParentBackground;
+        boolean savedParentBg;
+        int origWrapperTopMargin;
+        boolean savedWrapperTopMargin;
         WeakReference<View> contentView;
         WeakReference<View> preDrawTarget;
         ViewTreeObserver.OnPreDrawListener preDrawListener;
@@ -451,10 +536,12 @@ public final class MessengerLiquidGlassNavBar {
                 this.origMarginLeft = lp.leftMargin;
                 this.origMarginRight = lp.rightMargin;
                 this.origMarginBottom = lp.bottomMargin;
+                this.origMarginTop = lp.topMargin;
             } else {
                 this.origMarginLeft = 0;
                 this.origMarginRight = 0;
                 this.origMarginBottom = 0;
+                this.origMarginTop = 0;
             }
         }
     }
@@ -543,10 +630,10 @@ public final class MessengerLiquidGlassNavBar {
                 canvas.drawBitmap(buffer, null, dst, bitmapPaint);
             }
 
-            // 2. Frosted translucent glass fill (adaptive light / dark).
+            // 2. Frosted translucent glass fill (adaptive light / dark — airy transparency so floating backdrop shows through).
             int[] bodyColors = darkMode
-                ? new int[]{0xC41A2130, 0xB8111622, 0xCA0D121C}
-                : new int[]{0xCCFFFFFF, 0xB8F3F7FD, 0xC8EBF2FC};
+                ? new int[]{0xA81A2130, 0x9C111622, 0xB00D121C}
+                : new int[]{0xB8FFFFFF, 0xA2F3F7FD, 0xB4EBF2FC};
             fillPaint.setShader(new LinearGradient(
                 0f, bounds.top, 0f, bounds.bottom,
                 bodyColors, new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP

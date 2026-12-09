@@ -13,7 +13,9 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 // MobileConfig boolean flags gating InboxThreadPreviewDialogFragment on long press & prewarm.
@@ -105,6 +107,24 @@ private object InboxPreviewOnDestroyViewFingerprint : Fingerprint(
     name = "onDestroyView",
     returnType = "V",
     parameters = emptyList(),
+)
+
+private object InboxPreviewBuildMenuFingerprint : Fingerprint(
+    definingClass = INBOX_PREVIEW_DIALOG_CLASS,
+    returnType = "V",
+    parameters = listOf(INBOX_PREVIEW_DIALOG_CLASS, "L"),
+    filters = listOf(
+        methodCall(
+            definingClass = "Ljava/util/List;",
+            name = "isEmpty",
+            returnType = "Z",
+        ),
+        methodCall(
+            definingClass = "Ljava/util/List;",
+            name = "iterator",
+            returnType = "Ljava/util/Iterator;",
+        ),
+    ),
 )
 
 private fun hookPreviewGates(method: MutableMethod) {
@@ -260,5 +280,38 @@ val messengerPreviewChatOnLongPressPatch = patch(
             0,
             "invoke-static {p0}, $MESSENGER_CHAT_PREVIEW->onPreviewDismissed(Ljava/lang/Object;)V",
         )
+
+        // Trim the native long-press action menu to a compact iPhone-style set of core actions.
+        InboxPreviewBuildMenuFingerprint.matchOrNull()?.let { menuMatch ->
+            val buildMenu = menuMatch.method
+            val insns = buildMenu.implementation!!.instructions.toList()
+            val iterIdx = insns.indexOfFirst { insn ->
+                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                ref?.definingClass == "Ljava/util/List;" && ref.name == "iterator"
+            }
+            if (iterIdx > 0) {
+                val listReadIdx = (iterIdx - 1 downTo 0).firstOrNull { idx ->
+                    insns[idx].opcode == Opcode.IGET_OBJECT &&
+                        ((insns[idx] as ReferenceInstruction).reference as FieldReference).let { f ->
+                            f.definingClass == INBOX_PREVIEW_DIALOG_CLASS && f.type == "Ljava/util/List;"
+                        }
+                }
+                if (listReadIdx != null) {
+                    val reg = (insns[listReadIdx] as TwoRegisterInstruction).registerA
+                    val invoke = if (reg < 16) {
+                        "invoke-static {v$reg}, $MESSENGER_CHAT_PREVIEW->trimActionMenuItems(Ljava/util/List;)Ljava/util/List;"
+                    } else {
+                        "invoke-static/range {v$reg .. v$reg}, $MESSENGER_CHAT_PREVIEW->trimActionMenuItems(Ljava/util/List;)Ljava/util/List;"
+                    }
+                    buildMenu.addInstructions(
+                        listReadIdx + 1,
+                        """
+                            $invoke
+                            move-result-object v$reg
+                        """.trimIndent(),
+                    )
+                }
+            }
+        }
     }
 }

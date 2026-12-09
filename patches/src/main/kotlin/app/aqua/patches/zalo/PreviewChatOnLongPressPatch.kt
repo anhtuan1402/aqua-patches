@@ -112,19 +112,20 @@ val previewChatOnLongPressPatch = patch(
 
         var bindingField = ""
         var scrimField = ""
-        for (i in 0 until enterInsns.size - 1) {
+        outer@ for (i in enterInsns.indices) {
             val insn = enterInsns[i]
-            val next = enterInsns[i + 1]
-            if (insn.opcode == Opcode.IGET_OBJECT && next.opcode == Opcode.IGET_OBJECT) {
-                val f1 = (insn as ReferenceInstruction).reference as FieldReference
+            if (insn.opcode != Opcode.IGET_OBJECT) continue
+            val f1 = (insn as ReferenceInstruction).reference as FieldReference
+            if (f1.definingClass != CONTEXT_MENU_VIEW || f1.type == "Landroid/view/View;") continue
+            // Look ahead past null-checks (e.g. if-eqz) for the View field on the viewBinding class.
+            for (j in (i + 1)..minOf(i + 4, enterInsns.lastIndex)) {
+                val next = enterInsns[j]
+                if (next.opcode != Opcode.IGET_OBJECT) continue
                 val f2 = (next as ReferenceInstruction).reference as FieldReference
-                if (f1.definingClass == CONTEXT_MENU_VIEW &&
-                    f2.definingClass == f1.type &&
-                    f2.type == "Landroid/view/View;"
-                ) {
+                if (f2.definingClass == f1.type && f2.type == "Landroid/view/View;") {
                     bindingField = f1.name
                     scrimField = f2.name
-                    break
+                    break@outer
                 }
             }
         }
