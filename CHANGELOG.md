@@ -1,3 +1,9 @@
+## [1.6.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.6.1...v1.6.2) (2026-12-09)
+
+### 🐛 Bug Fixes
+
+* **Zalo, Messenger:** Fix Zalo scrim resolution, add scrollable iOS Peek & Pop zoom/compact native menu and true floating Liquid Glass nav bar on Messenger ([4b8865d](https://github.com/anhtuan1402/aqua-patches/commit/4b8865d4a4d07d61cf3e078aa53335ad3281e620))
+
 ## [1.6.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.6.0...v1.6.1) (2026-12-09)
 
 ### 🐛 Bug Fixes
