@@ -1,3 +1,13 @@
+## [1.2.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.1.0...v1.2.0) (2026-12-09)
+
+### ✨ New Features
+
+* **Zalo:** Unlock sending original quality photos ([d19e674](https://github.com/anhtuan1402/aquamorphe/commit/d19e674e7a1861484559e1abd4d441a6159630d1))
+
+### 🐛 Bug Fixes
+
+* **Zalo:** Resolve language field dynamically to fix Settings freeze on 26.12.01 ([7592904](https://github.com/anhtuan1402/aquamorphe/commit/75929042c0fe86a164e233f350b9cf3bac8666fc))
+
 ## [1.1.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.0.2...v1.1.0) (2026-12-09)
 
 ### ✨ New Features
