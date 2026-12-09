@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.0.2** (`main`) · **10 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.0** (`main`) · **11 patches** across **1 app** · back to [README](README.md)
 
 ---
 
@@ -8,7 +8,7 @@
 
 <img src="https://publicmetadata.co.uk/com.zing.zalo" width="48" height="48" alt="">
 
-**Supported versions:** `26.11.01`
+**Supported versions:** `26.12.01` `26.11.01`
 
 | Patch | Details |
 |---|---|
@@ -20,7 +20,8 @@
 | **Hide feed ads** | Remove sponsored and advertising items from Zalo's user feed when enabled in AquaMorphe Settings. |
 | **Hide read receipts** | Keep outgoing read receipts private while retaining delivery ACKs when enabled in AquaMorphe Settings. Adds a Mark as read button to the chat toolbar for sending a read receipt on demand; the button can be hidden in AquaMorphe Settings. |
 | **Keep recalled messages** | Keep received messages and locally available photos after another user recalls them, when enabled in AquaMorphe Settings. |
-| **Native signature fix** | Allow Zalo 26.11.01 ARM64 to start after patching and re-signing. ARMv7 is not supported. |
+| **Liquid Glass navigation bar** | Transform Zalo's bottom navigation bar into a floating translucent Liquid Glass capsule with live blurred backdrop refraction and a fluid active-tab indicator when enabled in AquaMorphe Settings. |
+| **Native signature fix** | Allow Zalo ARM64 to start after patching and re-signing. ARMv7 is not supported. |
 | **View online status privately** | Hide your activity and show confirmed current-online status in the individual chat header when available. |
 
 ---

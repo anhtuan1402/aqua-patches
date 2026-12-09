@@ -1,3 +1,13 @@
+## [1.1.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.0.2...v1.1.0) (2026-12-09)
+
+### ✨ New Features
+
+* **Zalo:** Add Liquid Glass bottom navigation bar ([971a57b](https://github.com/anhtuan1402/aquamorphe/commit/971a57b6c87bd7b35263c1136ed19e09fa68a77a))
+
+### 🚀 Updated App Support
+
+* **Zalo:** Support Zalo 26.12.01 ([50ca761](https://github.com/anhtuan1402/aquamorphe/commit/50ca76109d7ed938b9b046a28786ba928cf7140a))
+
 ## [1.0.2](https://github.com/anhtuan1402/aquamorphe/compare/v1.0.1...v1.0.2) (2026-12-09)
 
 ### 🐛 Bug Fixes
