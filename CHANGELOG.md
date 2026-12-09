@@ -1,3 +1,9 @@
+## [1.7.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.6.2...v1.7.0) (2026-12-09)
+
+### ✨ New Features
+
+* **Messenger, Zalo:** Add Messenger keep recalled messages, fix Zalo preview layout & message rendering, and refine Messenger Liquid Glass tab pill ([7417a3d](https://github.com/anhtuan1402/aqua-patches/commit/7417a3d7af2c6a24835443da8b6a6d604151286b))
+
 ## [1.6.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.6.1...v1.6.2) (2026-12-09)
 
 ### 🐛 Bug Fixes

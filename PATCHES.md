@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.6.2** (`main`) · **47 patches** across **3 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.7.0** (`main`) · **48 patches** across **3 apps** · back to [README](README.md)
 
 ---
 
@@ -50,6 +50,7 @@
 | **Hide inbox ads and promos** | Hide Messenger Inbox ads, sponsored units, quick promotion banners, PYMK cards, and suggested community clutter (toggleable in Aqua Settings). |
 | **Hide read receipts** | Prevent Messenger from sending "Seen" read receipts when viewing conversations (toggleable live in Aqua Settings). |
 | **Hide typing indicator** | Prevent Messenger from broadcasting your "Typing..." status to others while composing (toggleable live in Aqua Settings). |
+| **Keep recalled messages** | Keep and restore unsent/recalled Messenger messages (including E2EE chats and messages recalled before opening the thread) with a recalled label when enabled in Aqua Settings. |
 | **Liquid Glass navigation bar** | Transforms Messenger's bottom navigation bar into a floating translucent Liquid Glass capsule with live backdrop blur and adds a matching specular rim to the chat preview card. Supports live toggling in Settings. |
 | **Preview chat on long press** | Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with iPhone-style Peek &amp; Pop blur, haptics, and spring animations. |
 
