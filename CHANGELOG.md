@@ -1,3 +1,9 @@
+## [1.5.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.4.0...v1.5.0) (2026-12-09)
+
+### ✨ New Features
+
+* **Facebook:** Add Facebook 590.0.0.3.111 patches, rename to Aqua Patches, and style native call confirm dialogs ([7456d25](https://github.com/anhtuan1402/aqua-patches/commit/7456d251ec84a0a33a0f3ec90f7b325b04f225e6))
+
 ## [1.4.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.3.0...v1.4.0) (2026-12-09)
 
 ### ✨ New Features
