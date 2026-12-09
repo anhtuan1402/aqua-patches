@@ -18,6 +18,7 @@ public final class AquaMorphePrefs {
     public static final String HIDE_ZALO_VIDEO_ADS = "hide_zalo_video_ads";
     public static final String KEEP_RECALLED_MESSAGES = "keep_recalled_messages";
     public static final String HIDE_ONLINE_STATUS = "hide_online_status";
+    public static final String LIQUID_GLASS_NAV_BAR = "liquid_glass_nav_bar";
     static final String SAVED_ONLINE_SHARING = "saved_online_sharing";
 
     public static final boolean DEFAULT_REACTION = true;
@@ -30,6 +31,7 @@ public final class AquaMorphePrefs {
     public static final boolean DEFAULT_HIDE_ZALO_VIDEO_ADS = true;
     // Online status toggle syncs server-side sharing preference when turned on in AquaMorphe Settings.
     public static final boolean DEFAULT_HIDE_ONLINE_STATUS = false;
+    public static final boolean DEFAULT_LIQUID_GLASS_NAV_BAR = true;
 
     public static SharedPreferences of(Context context) {
         return context.getSharedPreferences(NAME, Context.MODE_PRIVATE);

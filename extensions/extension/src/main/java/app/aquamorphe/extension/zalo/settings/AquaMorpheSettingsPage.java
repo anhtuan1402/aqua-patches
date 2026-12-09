@@ -12,6 +12,7 @@ import android.widget.Toast;
 import app.aquamorphe.extension.zalo.chat.OnlineStatus;
 import app.aquamorphe.extension.zalo.messages.MessagesTab;
 import app.aquamorphe.extension.zalo.shared.ZaloEnv;
+import app.aquamorphe.extension.zalo.ui.LiquidGlassNavBar;
 import app.aquamorphe.extension.zalo.ui.ZaloUi;
 
 /** Renders the AquaMorphe settings toggles directly inline inside Zalo's Settings screen. */
@@ -28,6 +29,7 @@ public final class AquaMorpheSettingsPage {
     static final int FEATURE_FEED_ADS = 1 << 5;
     static final int FEATURE_MESSAGE_ADS = 1 << 6;
     static final int FEATURE_VIDEO_ADS = 1 << 7;
+    static final int FEATURE_LIQUID_GLASS_NAV_BAR = 1 << 8;
 
     static void attach(View root, View anchor, int feature) {
         if (root == null || anchor == null || !(anchor.getParent() instanceof ViewGroup)) return;
@@ -248,6 +250,19 @@ public final class AquaMorpheSettingsPage {
                 (button, checked) -> {
                     prefs.edit().putBoolean(AquaMorphePrefs.HIDE_MESSAGE_ADS, checked).apply();
                     MessagesTab.refreshList();
+                }
+            );
+        }
+
+        if ((features & FEATURE_LIQUID_GLASS_NAV_BAR) != 0) {
+            String liquidGlassLabel = vietnamese ? "Thanh điều hướng kính lỏng" : "Liquid Glass navigation bar";
+            ZaloUi.toggleRow(
+                list, context, liquidGlassLabel, "magic_stick",
+                prefs.getBoolean(AquaMorphePrefs.LIQUID_GLASS_NAV_BAR, AquaMorphePrefs.DEFAULT_LIQUID_GLASS_NAV_BAR),
+                darkMode, nativeTitle,
+                (button, checked) -> {
+                    prefs.edit().putBoolean(AquaMorphePrefs.LIQUID_GLASS_NAV_BAR, checked).apply();
+                    LiquidGlassNavBar.refreshAll();
                 }
             );
         }
