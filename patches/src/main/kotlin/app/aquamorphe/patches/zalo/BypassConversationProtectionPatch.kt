@@ -1,6 +1,7 @@
 package app.aquamorphe.patches.zalo
 
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.checkCast
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
@@ -19,7 +20,7 @@ private object ConversationProtectedFingerprint : Fingerprint(
     filters = listOf(
         methodCall(definingClass = "Ljava/util/concurrent/ConcurrentHashMap;", name = "get"),
         methodCall(definingClass = "Lkotlinx/coroutines/flow/MutableStateFlow;", name = "getValue"),
-        fieldAccess(definingClass = BLOCK_SHARING_STATE, name = "a"),
+        checkCast(BLOCK_SHARING_STATE),
     ),
 )
 

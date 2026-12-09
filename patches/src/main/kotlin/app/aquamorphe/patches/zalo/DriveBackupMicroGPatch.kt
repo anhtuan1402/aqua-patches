@@ -249,6 +249,7 @@ val driveBackupMicroGPatch = patch(
         }.name
 
         val counts = mutableMapOf("binding" to 0, "type" to 0, "picker" to 0, "refresh" to 0, "result" to 0, "launch" to 0)
+        var refreshMethodName: String? = null
         classDefForEach { classDef ->
             if (classDef.type !in owners) return@classDefForEach
             val mutableClass = mutableClassDefBy(classDef)
@@ -292,6 +293,7 @@ val driveBackupMicroGPatch = patch(
                     ) {
                         val invoke = instruction as? FiveRegisterInstruction ?: error("Unexpected account refresh invoke")
                         check(invoke.registerCount == 2)
+                        refreshMethodName = call.name
                         method.replaceInstruction(
                             index,
                             "invoke-static {v${invoke.registerC}, v${invoke.registerD}}, " +
@@ -318,6 +320,10 @@ val driveBackupMicroGPatch = patch(
         check(counts == mapOf("binding" to 1, "type" to TYPES_LATEST, "picker" to 2, "refresh" to 1, "result" to 1, "launch" to 1)) {
             "Unexpected Zalo Drive microG targets: $counts"
         }
+        val support = mutableClassDefBy(MICROG_SUPPORT)
+        val refreshStub = support.methods.single { it.name == "refreshMethodName" && it.parameterTypes.isEmpty() }
+        repeat(refreshStub.implementation!!.instructions.size) { refreshStub.implementation!!.removeInstruction(0) }
+        refreshStub.addInstructions(0, "const-string v0, \"${checkNotNull(refreshMethodName)}\"\nreturn-object v0")
         wrapDriveTokenRefresh(
             DriveTokenGetter.also { check(it.matchAll(1..1).size == 1) }.method,
             DriveTokenRefresher.classDef.type,

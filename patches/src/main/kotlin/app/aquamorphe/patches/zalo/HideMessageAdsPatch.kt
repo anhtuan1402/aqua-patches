@@ -1,6 +1,7 @@
 package app.aquamorphe.patches.zalo
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
@@ -9,6 +10,7 @@ import app.morphe.patcher.util.smali.ExternalLabel
 import app.aquamorphe.patches.shared.Constants.COMPATIBILITY_ZALO
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
@@ -88,21 +90,64 @@ val hideMessageAdsPatch = patch(
 
         check(matches.size == 1) { "Expected one Messages ad row builder, found ${matches.size}" }
         val match = matches.single()
-        check(match.method.implementation!!.registerCount == 8)
         val instructions = match.method.implementation!!.instructions.toList()
+        // instructions[insertionIndex] is `new-instance v<scratch>, rowClass`, so scratch is dead
+        // on the fall-through path and unused at the loop-back goto (nextIndex).
+        val scratch = (instructions[match.insertionIndex] as OneRegisterInstruction).registerA
+        check(scratch < 16)
         match.method.addInstructions(
             match.insertionIndex,
             """
                 invoke-static {}, Lcom/zing/zalo/MainApplication;->getAppContext()Landroid/content/Context;
-                move-result-object v5
-                invoke-static {v5}, $MESSAGES_TAB->isMessageAdsHidden(Landroid/content/Context;)Z
-                move-result v5
-                if-eqz v5, :aquamorphe_show_message_ad
+                move-result-object v$scratch
+                invoke-static {v$scratch}, $MESSAGES_TAB->isMessageAdsHidden(Landroid/content/Context;)Z
+                move-result v$scratch
+                if-eqz v$scratch, :aquamorphe_show_message_ad
                 goto :aquamorphe_next_message_ad
             """.trimIndent(),
             ExternalLabel("aquamorphe_show_message_ad", instructions[match.insertionIndex]),
             ExternalLabel("aquamorphe_next_message_ad", instructions[match.nextIndex]),
         )
+
+        val repoClass = classDefBy(match.method.definingClass)
+        val singletonMethod = repoClass.methods.single {
+            AccessFlags.STATIC.isSet(it.accessFlags) &&
+                it.parameterTypes.isEmpty() &&
+                it.returnType == repoClass.type
+        }.name
+        val builderRef = "${match.method.definingClass}->${match.method.name}(Ljava/util/ArrayList;)V"
+        val runnerClasses = mutableSetOf<String>()
+        classDefForEach { classDef ->
+            if (classDef.methods.any { m ->
+                    m.name == "run" && m.parameterTypes.isEmpty() &&
+                        m.implementation?.instructions?.any {
+                            (it as? ReferenceInstruction)?.reference?.toString() == builderRef
+                        } == true
+                }
+            ) {
+                runnerClasses += classDef.type
+            }
+        }
+        val refreshMethod = repoClass.methods.single { m ->
+            !AccessFlags.STATIC.isSet(m.accessFlags) &&
+                m.name != "<init>" &&
+                m.parameterTypes.isEmpty() &&
+                m.returnType == "V" &&
+                m.implementation?.instructions?.any {
+                    it.opcode == Opcode.NEW_INSTANCE &&
+                        (it as ReferenceInstruction).reference.toString() in runnerClasses
+                } == true
+        }.name
+
+        val messagesTab = mutableClassDefBy(MESSAGES_TAB)
+        fun bakeString(stub: String, value: String) {
+            val method = messagesTab.methods.single { it.name == stub && it.parameterTypes.isEmpty() }
+            repeat(method.implementation!!.instructions.size) { method.implementation!!.removeInstruction(0) }
+            method.addInstructions(0, "const-string v0, \"$value\"\nreturn-object v0")
+        }
+        bakeString("repositoryClass", repoClass.type.removePrefix("L").removeSuffix(";").replace('/', '.'))
+        bakeString("singletonMethod", singletonMethod)
+        bakeString("refreshMethod", refreshMethod)
 
         attachAquaMorpheSettings("attachMessageAds")
     }

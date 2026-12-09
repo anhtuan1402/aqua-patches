@@ -13,7 +13,10 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+
+private const val MESSAGE_ID_CLASS = "Lcom/zing/zalo/data/entity/chat/message/MessageId;"
 
 private object IncomingUndoFingerprint : Fingerprint(
     returnType = "V",
@@ -52,32 +55,46 @@ val keepRecalledMessagesPatch = patch(
         val control = IncomingDeleteControlFingerprint.method
         check(undo.definingClass == control.definingClass)
 
-        val message = "Lvv3;"
-        val controlPayload = "Lnw3;"
-        val controlEvent = "Lga7;"
-        val rowStyle = "Lmu3;"
-        check(undo.parameters.map { it.type } == listOf(message))
-        check(control.parameters.map { it.type } == listOf(message, controlPayload, controlEvent))
-        check(undo.implementation!!.registerCount == 13)
-        check(control.implementation!!.registerCount == 15)
+        val message = undo.parameters.single().type
+        check(control.parameters.size == 3 && control.parameters[0].type == message)
+        val controlEvent = control.parameters[2].type
+        check(undo.implementation!!.registerCount - undo.parameters.size - 1 >= 2)
+        check(control.implementation!!.registerCount - control.parameters.size - 1 >= 2)
+
+        val undoFieldReads = undo.implementation!!.instructions
+            .filter { it.opcode == Opcode.IGET_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+        val senderField = undoFieldReads.first {
+            it.definingClass == message && it.type == "Ljava/lang/String;"
+        }
+        val undoHolderField = undoFieldReads.first {
+            it.definingClass == message && it.type != "Ljava/lang/String;" && it.type != MESSAGE_ID_CLASS
+        }
+        val undoTargetIdField = undoFieldReads.first {
+            it.definingClass == undoHolderField.type && it.type == "Ljava/lang/Object;"
+        }
+        val controlTargetIdField = control.implementation!!.instructions
+            .filter { it.opcode == Opcode.IGET_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.definingClass == controlEvent && it.type == MESSAGE_ID_CLASS }
 
         listOf(undo, control).forEachIndexed { eventType, method ->
             val originalStart = method.implementation!!.instructions.first()
             val targetId = if (eventType == 0) {
                 """
-                    iget-object v0, p1, Lvv3;->H1:Lmgj;
+                    iget-object v0, p1, $undoHolderField
                     if-eqz v0, :aquamorphe_skip_marker
-                    iget-object v0, v0, Lmgj;->b:Ljava/lang/Object;
+                    iget-object v0, v0, $undoTargetIdField
                 """.trimIndent()
             } else {
                 """
-                    iget-object v0, p3, Lga7;->b:Lcom/zing/zalo/data/entity/chat/message/MessageId;
+                    iget-object v0, p3, $controlTargetIdField
                 """.trimIndent()
             }
             method.addInstructions(
                 0,
                 """
-                    iget-object v0, p1, $message->c:Ljava/lang/String;
+                    iget-object v0, p1, $senderField
                     const/4 v1, $eventType
                     invoke-static {v0, v1}, $RECALLED_MESSAGES->shouldKeepIncomingRecall(Ljava/lang/String;I)Z
                     move-result v0
@@ -131,13 +148,21 @@ val keepRecalledMessagesPatch = patch(
         }
         check(wrapped == 2) { "Expected two getCurrentTimeText call sites, found $wrapped" }
 
-        val timeVisible = row.methods.single {
-            it.name == "E" && it.parameterTypes == listOf(rowStyle) && it.returnType == "Z"
+        val timeVisible = row.methods.single { method ->
+            val impl = method.implementation ?: return@single false
+            val instructions = impl.instructions.toList()
+            method.name == "E" &&
+                method.parameterTypes.size == 1 &&
+                method.returnType == "Z" &&
+                impl.registerCount == 2 &&
+                instructions.size >= 2 &&
+                instructions[0].opcode == Opcode.IGET_BOOLEAN &&
+                (instructions[0] as OneRegisterInstruction).registerA == 1 &&
+                instructions[1].opcode == Opcode.IF_NEZ &&
+                (instructions[1] as OneRegisterInstruction).registerA == 1
         }
-        check(timeVisible.implementation!!.registerCount == 2)
+        val rowStyle = timeVisible.parameterTypes.single().toString()
         val list = timeVisible.implementation!!.instructions.toList()
-        check(list[0].opcode == Opcode.IGET_BOOLEAN && (list[0] as OneRegisterInstruction).registerA == 1)
-        check(list[1].opcode == Opcode.IF_NEZ && (list[1] as OneRegisterInstruction).registerA == 1)
         timeVisible.addInstructions(
             2,
             """

@@ -158,7 +158,7 @@ val hideZaloVideoAdsPatch = patch(
         val contextRead = VideoCommentAdsTriggerFingerprint.instructionMatches.first()
         val contextField = (contextRead.instruction as ReferenceInstruction).reference as FieldReference
         check(contextField.definingClass != COMMENT_SOURCE)
-        check(commentTrigger.getInstruction(contextRead.index + 1).opcode == Opcode.MOVE_OBJECT)
+        check(commentTrigger.getInstruction(contextRead.index + 1).opcode in setOf(Opcode.MOVE_OBJECT, Opcode.GOTO))
         val contextRegister = contextRead.getInstruction<TwoRegisterInstruction>().registerA
         check(contextRegister < 16)
         commentTrigger.addInstructions(

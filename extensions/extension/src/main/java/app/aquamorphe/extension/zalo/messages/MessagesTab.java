@@ -16,11 +16,23 @@ public final class MessagesTab {
         return AquaMorphePrefs.bool(context, AquaMorphePrefs.HIDE_MESSAGE_ADS, AquaMorphePrefs.DEFAULT_HIDE_MESSAGE_ADS);
     }
 
+    private static String repositoryClass() {
+        return "p8g";
+    }
+
+    private static String singletonMethod() {
+        return "w";
+    }
+
+    private static String refreshMethod() {
+        return "M";
+    }
+
     /** Asks Zalo to rebuild the Messages list so a changed option shows at once. */
     public static void refreshList() {
         try {
-            Object repository = Class.forName("p8g").getMethod("w").invoke(null);
-            repository.getClass().getMethod("M").invoke(repository);
+            Object repository = Class.forName(repositoryClass()).getMethod(singletonMethod()).invoke(null);
+            repository.getClass().getMethod(refreshMethod()).invoke(repository);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             Log.w(TAG, "Messages refresh unavailable", failure);
         }

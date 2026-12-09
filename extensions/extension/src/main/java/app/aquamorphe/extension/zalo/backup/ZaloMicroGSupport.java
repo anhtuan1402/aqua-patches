@@ -56,17 +56,22 @@ public final class ZaloMicroGSupport {
         return false;
     }
 
+    private static String refreshMethodName() {
+        return "S6";
+    }
+
     public static void scheduleAccountRefresh(Object view, String accountName) {
         if (view == null || accountName == null || accountName.isEmpty()) return;
         WeakReference<Object> reference = new WeakReference<>(view);
         MAIN.postDelayed(() -> {
             Object target = reference.get();
             if (target == null) return;
+            String methodName = refreshMethodName();
             try {
-                Method refresh = target.getClass().getMethod("R6", String.class);
+                Method refresh = target.getClass().getMethod(methodName, String.class);
                 refresh.invoke(target, accountName);
             } catch (ReflectiveOperationException | RuntimeException failure) {
-                Log.w(TAG, "Account list refresh unavailable (R6)", failure);
+                Log.w(TAG, "Account list refresh unavailable (" + methodName + ")", failure);
             }
         }, 250);
     }

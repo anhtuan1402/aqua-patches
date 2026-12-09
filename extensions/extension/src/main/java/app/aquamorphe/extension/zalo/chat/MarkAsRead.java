@@ -33,6 +33,28 @@ public final class MarkAsRead {
 
     private MarkAsRead() { }
 
+    private static String drawerField() { return "y4"; }
+    private static String presenterField() { return "H1"; }
+    private static String presenterIsCloudMethod() { return "C3"; }
+    private static String presenterConvIdMethod() { return "g2"; }
+    private static String presenterIsGroupMethod() { return "E3"; }
+    private static String presenterChatMethod() { return "h2"; }
+    private static String chatMessagesMethod() { return "R"; }
+    private static String ackManagerClass() { return "qmn"; }
+    private static String ackManagerSingletonMethod() { return "c"; }
+    private static String ackManagerQueueMethod() { return "j"; }
+    private static String ackManagerSendMethod() { return "i"; }
+    private static String ackStoreFactoryClass() { return "png"; }
+    private static String ackStoreFactoryMethod() { return "a"; }
+    private static String ackStoreLookupMethod() { return "t"; }
+    private static String messageClass() { return "h04"; }
+    private static String messageIsOutgoingMethod() { return "R3"; }
+    private static String ackItemClass() { return "sc"; }
+    private static String markReadFactoryClass() { return "avj"; }
+    private static String markReadFactoryMethod() { return "l0"; }
+    private static String markReadRequestClass() { return "hrf"; }
+    private static String markReadExecuteMethod() { return "b0"; }
+
     /** Read by the patched seen ACK prologue; true only inside {@link #sendSeen}. */
     public static boolean isSeenBypass() {
         return Boolean.TRUE.equals(SEEN_BYPASS.get());
@@ -41,18 +63,18 @@ public final class MarkAsRead {
     /** Called at the end of ChatView's drawer button refresh (UI thread). */
     public static void attach(Object chatView) {
         try {
-            Object drawerObject = fieldValue(chatView, "v4");
+            Object drawerObject = fieldValue(chatView, drawerField());
             if (!(drawerObject instanceof View)) return;
             View drawer = (View) drawerObject;
             if (!(drawer.getParent() instanceof ViewGroup)) return;
             ViewGroup container = (ViewGroup) drawer.getParent();
             View button = findButton(container);
 
-            Object presenter = fieldValue(chatView, "H1");
+            Object presenter = fieldValue(chatView, presenterField());
             Context context = container.getContext();
             boolean show = presenter != null && ChatOptions.isReadReceiptsHidden(context)
                 && ChatOptions.isMarkAsReadButtonShown(context)
-                && !Boolean.TRUE.equals(presenter.getClass().getMethod("I3").invoke(presenter))
+                && !Boolean.TRUE.equals(presenter.getClass().getMethod(presenterIsCloudMethod()).invoke(presenter))
                 && drawer.getVisibility() == View.VISIBLE;
             if (!show) {
                 if (button != null) container.removeView(button);
@@ -111,12 +133,12 @@ public final class MarkAsRead {
 
     private static void onClick(Context context, Object chatView) {
         try {
-            Object presenter = fieldValue(chatView, "H1");
-            String convId = (String) presenter.getClass().getMethod("e2").invoke(presenter);
+            Object presenter = fieldValue(chatView, presenterField());
+            String convId = (String) presenter.getClass().getMethod(presenterConvIdMethod()).invoke(presenter);
             if (convId == null || convId.isEmpty()) return;
-            boolean group = Boolean.TRUE.equals(presenter.getClass().getMethod("B3").invoke(presenter));
-            Object chat = presenter.getClass().getMethod("f2").invoke(presenter);
-            Object messages = chat == null ? null : chat.getClass().getMethod("d0").invoke(chat);
+            boolean group = Boolean.TRUE.equals(presenter.getClass().getMethod(presenterIsGroupMethod()).invoke(presenter));
+            Object chat = presenter.getClass().getMethod(presenterChatMethod()).invoke(presenter);
+            Object messages = chat == null ? null : chat.getClass().getMethod(chatMessagesMethod()).invoke(chat);
             List<?> snapshot = messages instanceof List ? (List<?>) messages : null;
             Context appContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
             Thread worker = new Thread(() -> run(appContext, convId, group, snapshot), "aquamorphe-mark-read");
@@ -150,16 +172,16 @@ public final class MarkAsRead {
     }
 
     private static void sendSeen(String convId, boolean group, List<?> messages) throws Exception {
-        Object qc = lastIncomingAck(convId, messages);
-        if (qc == null) throw new IllegalStateException("No incoming message to acknowledge");
-        qc.getClass().getField("a").setInt(qc, 3);
+        Object ack = lastIncomingAck(convId, messages);
+        if (ack == null) throw new IllegalStateException("No incoming message to acknowledge");
+        ack.getClass().getField("a").setInt(ack, 3);
         ArrayList<Object> list = new ArrayList<>();
-        list.add(qc);
-        Object manager = Class.forName("w4n").getMethod("c").invoke(null);
+        list.add(ack);
+        Object manager = Class.forName(ackManagerClass()).getMethod(ackManagerSingletonMethod()).invoke(null);
         SEEN_BYPASS.set(Boolean.TRUE);
         try {
-            manager.getClass().getMethod("j", ArrayList.class).invoke(manager, list);
-            manager.getClass().getMethod("i", ArrayList.class, boolean.class).invoke(manager, list, group);
+            manager.getClass().getMethod(ackManagerQueueMethod(), ArrayList.class).invoke(manager, list);
+            manager.getClass().getMethod(ackManagerSendMethod(), ArrayList.class, boolean.class).invoke(manager, list, group);
         } finally {
             SEEN_BYPASS.remove();
         }
@@ -168,8 +190,8 @@ public final class MarkAsRead {
     private static Object lastIncomingAck(String convId, List<?> messages) throws Exception {
         Object tracked = null;
         try {
-            Object store = Class.forName("y8g").getMethod("a").invoke(null);
-            tracked = store.getClass().getMethod("z", String.class).invoke(store, convId);
+            Object store = Class.forName(ackStoreFactoryClass()).getMethod(ackStoreFactoryMethod()).invoke(null);
+            tracked = store.getClass().getMethod(ackStoreLookupMethod(), String.class).invoke(store, convId);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             // Fall back to latest message in chat list.
         }
@@ -177,12 +199,13 @@ public final class MarkAsRead {
 
         Object latest = null;
         if (messages != null) {
-            Class<?> messageClass = Class.forName("vv3");
-            Constructor<?> constructor = Class.forName("qc").getConstructor(messageClass);
+            Class<?> msgClass = Class.forName(messageClass());
+            Constructor<?> constructor = Class.forName(ackItemClass()).getConstructor(msgClass);
+            String outgoingMethod = messageIsOutgoingMethod();
             for (int i = messages.size() - 1; i >= 0; i--) {
                 Object message = messages.get(i);
-                if (message == null || !messageClass.isInstance(message)) continue;
-                if (Boolean.TRUE.equals(messageClass.getMethod("R3").invoke(message))) continue;
+                if (message == null || !msgClass.isInstance(message)) continue;
+                if (Boolean.TRUE.equals(msgClass.getMethod(outgoingMethod).invoke(message))) continue;
                 Object candidate = constructor.newInstance(message);
                 if (isValid(candidate)) {
                     latest = candidate;
@@ -195,8 +218,8 @@ public final class MarkAsRead {
         return field(latest, "c") > field(tracked, "c") ? latest : tracked;
     }
 
-    private static boolean isValid(Object qc) throws ReflectiveOperationException {
-        return field(qc, "b") != 0L && field(qc, "c") != 0L;
+    private static boolean isValid(Object ack) throws ReflectiveOperationException {
+        return field(ack, "b") != 0L && field(ack, "c") != 0L;
     }
 
     private static long field(Object owner, String name) throws ReflectiveOperationException {
@@ -204,11 +227,11 @@ public final class MarkAsRead {
     }
 
     private static void clearLocalUnread(String convId) throws Exception {
-        Object useCase = Class.forName("cfj").getMethod("A0").invoke(null);
+        Object useCase = Class.forName(markReadFactoryClass()).getMethod(markReadFactoryMethod()).invoke(null);
         ArrayList<String> ids = new ArrayList<>();
         ids.add(convId);
-        Object request = Class.forName("hcf").getConstructor(List.class).newInstance(ids);
-        useCase.getClass().getMethod("L", Object.class).invoke(useCase, request);
+        Object request = Class.forName(markReadRequestClass()).getConstructor(List.class).newInstance(ids);
+        useCase.getClass().getMethod(markReadExecuteMethod(), Object.class).invoke(useCase, request);
     }
 
     private static Object fieldValue(Object owner, String name) throws ReflectiveOperationException {
