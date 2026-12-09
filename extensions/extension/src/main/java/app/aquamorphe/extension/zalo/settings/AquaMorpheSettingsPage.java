@@ -1,11 +1,25 @@
 package app.aquamorphe.extension.zalo.settings;
 
+import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -15,7 +29,10 @@ import app.aquamorphe.extension.zalo.shared.ZaloEnv;
 import app.aquamorphe.extension.zalo.ui.LiquidGlassNavBar;
 import app.aquamorphe.extension.zalo.ui.ZaloUi;
 
-/** Renders the AquaMorphe settings toggles directly inline inside Zalo's Settings screen. */
+/**
+ * Adds a single native-styled "AquaMorphe Settings" preference entry inside Zalo's Settings
+ * screen. Tapping it opens a dedicated full-screen settings page containing all AquaMorphe options.
+ */
 public final class AquaMorpheSettingsPage {
     private static final String TAG = "AquaMorpheSettingsPage";
 
@@ -50,7 +67,7 @@ public final class AquaMorpheSettingsPage {
                 InlineState state = (InlineState) tag;
                 if ((state.features & feature) == 0) {
                     state.features |= feature;
-                    populate(context, state);
+                    populateEntry(context, state);
                 }
                 return;
             }
@@ -75,7 +92,7 @@ public final class AquaMorpheSettingsPage {
         InlineState state = new InlineState(feature, section, darkMode, nativeTitle, anchorDivider, needsBottomSpacer);
         section.setTag(state);
         parent.addView(section, insertIndex);
-        populate(context, state);
+        populateEntry(context, state);
     }
 
     private static boolean hasFollowingRow(ViewGroup parent, int startIndex) {
@@ -94,6 +111,7 @@ public final class AquaMorpheSettingsPage {
         private final TextView nativeTitle;
         private final View anchorDivider;
         private final boolean needsBottomSpacer;
+        private Dialog activeDialog;
 
         private InlineState(int features, LinearLayout section, boolean darkMode, TextView nativeTitle,
                             View anchorDivider, boolean needsBottomSpacer) {
@@ -106,177 +124,372 @@ public final class AquaMorpheSettingsPage {
         }
     }
 
-    private static void populate(Context context, InlineState state) {
-        LinearLayout list = state.section;
-        list.removeAllViews();
+    /** Renders a single preference entry inside Zalo's root Settings screen. */
+    private static void populateEntry(Context context, InlineState state) {
+        LinearLayout container = state.section;
+        container.removeAllViews();
 
         int features = state.features;
         boolean onlineVisible = (features & FEATURE_ONLINE_STATUS) != 0 && OnlineStatus.isOnlinePatchAvailable();
         boolean hasOtherFeatures = (features & ~FEATURE_ONLINE_STATUS) != 0;
         if (!onlineVisible && !hasOtherFeatures) {
-            list.setVisibility(View.GONE);
+            container.setVisibility(View.GONE);
             return;
         }
 
-        list.setVisibility(View.VISIBLE);
+        container.setVisibility(View.VISIBLE);
         if (state.anchorDivider != null) {
             state.anchorDivider.post(() -> state.anchorDivider.setVisibility(View.GONE));
         }
 
         boolean darkMode = state.darkMode;
+        boolean vietnamese = ZaloEnv.isVietnamese(context);
+        String entryTitle = vietnamese ? "Cài đặt AquaMorphe" : "AquaMorphe Settings";
+
+        ZaloUi.addSectionSpacer(container, context, darkMode);
+        ZaloUi.navigationRow(
+            container, context, entryTitle, "tune", darkMode, state.nativeTitle,
+            view -> openSettingsScreen(view.getContext(), state)
+        );
+        if (state.needsBottomSpacer) {
+            ZaloUi.addSectionSpacer(container, context, darkMode);
+        }
+        ZaloUi.trimGroupDividers(container);
+    }
+
+    /** Opens a dedicated full-screen settings page styled like Zalo's sub-settings screens. */
+    private static void openSettingsScreen(Context context, InlineState state) {
+        try {
+            if (state.activeDialog != null && state.activeDialog.isShowing()) return;
+            Activity activity = ZaloEnv.activityOf(context);
+            Context dialogContext = activity != null ? activity : context;
+            boolean darkMode = state.darkMode;
+            boolean vietnamese = ZaloEnv.isVietnamese(dialogContext);
+
+            Dialog dialog = new Dialog(dialogContext, android.R.style.Theme_DeviceDefault_NoActionBar);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+            int surface = ZaloUi.surfaceColor(dialogContext, darkMode);
+            int sectionBg = ZaloUi.sectionColor(dialogContext, darkMode);
+            int divider = ZaloUi.dividerColor(dialogContext, darkMode);
+            int titleColor = ZaloUi.textColor(dialogContext, darkMode);
+
+            LinearLayout root = new LinearLayout(dialogContext);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackgroundColor(sectionBg);
+            root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+
+            // Top App Bar
+            LinearLayout headerHost = new LinearLayout(dialogContext);
+            headerHost.setOrientation(LinearLayout.VERTICAL);
+            headerHost.setBackgroundColor(surface);
+
+            LinearLayout appBar = new LinearLayout(dialogContext);
+            appBar.setOrientation(LinearLayout.HORIZONTAL);
+            appBar.setGravity(Gravity.CENTER_VERTICAL);
+            appBar.setPadding(ZaloUi.dp(dialogContext, 4), 0, ZaloUi.dp(dialogContext, 16), 0);
+
+            FrameLayout backButton = new FrameLayout(dialogContext);
+            TypedValue ripple = new TypedValue();
+            if (dialogContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                || dialogContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
+                backButton.setBackgroundResource(ripple.resourceId);
+            }
+            backButton.setContentDescription(vietnamese ? "Quay lại" : "Back");
+            backButton.setOnClickListener(v -> dialog.dismiss());
+
+            Drawable backDrawable = ZaloUi.zdsIconTinted(dialogContext, "arrow_left", titleColor);
+            if (backDrawable != null) {
+                View iconView = new View(dialogContext);
+                iconView.setBackground(backDrawable);
+                FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
+                    ZaloUi.dp(dialogContext, 24), ZaloUi.dp(dialogContext, 24), Gravity.CENTER);
+                backButton.addView(iconView, iconLp);
+            } else {
+                TextView fallbackBack = ZaloUi.label(dialogContext, "←", darkMode);
+                fallbackBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+                fallbackBack.setGravity(Gravity.CENTER);
+                backButton.addView(fallbackBack, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            appBar.addView(backButton, new LinearLayout.LayoutParams(
+                ZaloUi.dp(dialogContext, 48), ZaloUi.dp(dialogContext, 48)));
+
+            TextView headerTitle = ZaloUi.label(
+                dialogContext,
+                vietnamese ? "Cài đặt AquaMorphe" : "AquaMorphe Settings",
+                darkMode
+            );
+            headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            headerTitle.setTypeface(headerTitle.getTypeface(), Typeface.BOLD);
+            headerTitle.setPadding(ZaloUi.dp(dialogContext, 8), 0, 0, 0);
+            appBar.addView(headerTitle, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+            headerHost.addView(appBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ZaloUi.dp(dialogContext, 56)));
+
+            View headerDivider = new View(dialogContext);
+            headerDivider.setBackgroundColor(divider);
+            headerHost.addView(headerDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ZaloUi.dp(dialogContext, 1)));
+
+            root.addView(headerHost, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            // Scrollable settings list
+            ScrollView scroll = new ScrollView(dialogContext);
+            scroll.setFillViewport(true);
+            scroll.setClipToPadding(false);
+            scroll.setBackgroundColor(sectionBg);
+
+            LinearLayout list = new LinearLayout(dialogContext);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setBackgroundColor(sectionBg);
+            populateSettingsList(dialogContext, list, state);
+
+            scroll.addView(list, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+            // Respect status bar and navigation bar insets
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                int top;
+                int bottom;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                    top = sys.top;
+                    bottom = sys.bottom;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                headerHost.setPadding(0, top, 0, 0);
+                scroll.setPadding(0, 0, 0, bottom + ZaloUi.dp(dialogContext, 16));
+                return insets;
+            });
+
+            dialog.setContentView(root);
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                window.setBackgroundDrawable(new ColorDrawable(sectionBg));
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.setStatusBarColor(surface);
+                window.setNavigationBarColor(sectionBg);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.setDecorFitsSystemWindows(false);
+                    WindowInsetsController controller = window.getInsetsController();
+                    if (controller != null) {
+                        int lightFlags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                        controller.setSystemBarsAppearance(darkMode ? 0 : lightFlags, lightFlags);
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !darkMode) {
+                    View decor = window.getDecorView();
+                    int flags = decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                    decor.setSystemUiVisibility(flags);
+                }
+            }
+
+            dialog.setOnDismissListener(d -> {
+                if (state.activeDialog == d) state.activeDialog = null;
+            });
+            state.activeDialog = dialog;
+            dialog.show();
+            root.requestApplyInsets();
+        } catch (Throwable failure) {
+            Log.e(TAG, "Failed to open AquaMorphe settings screen", failure);
+        }
+    }
+
+    private static void populateSettingsList(Context context, LinearLayout list, InlineState state) {
+        int features = state.features;
+        boolean darkMode = state.darkMode;
         TextView nativeTitle = state.nativeTitle;
         boolean vietnamese = ZaloEnv.isVietnamese(context);
         SharedPreferences prefs = AquaMorphePrefs.of(context);
 
-        ZaloUi.addGroup(list, context, vietnamese ? "Cài đặt AquaMorphe" : "AquaMorphe Settings", darkMode);
+        boolean onlineVisible = (features & FEATURE_ONLINE_STATUS) != 0 && OnlineStatus.isOnlinePatchAvailable();
+        boolean hasPrivacy = onlineVisible
+            || (features & (FEATURE_READ_RECEIPTS | FEATURE_CONVERSATION_PROTECTION | FEATURE_RECALLED_MESSAGES)) != 0;
+        boolean hasChatMedia = (features & (FEATURE_REACTION | FEATURE_ORIGINAL_PHOTOS)) != 0;
+        boolean hasAds = (features & (FEATURE_FEED_ADS | FEATURE_VIDEO_ADS | FEATURE_MESSAGE_ADS)) != 0;
+        boolean hasAppearance = (features & FEATURE_LIQUID_GLASS_NAV_BAR) != 0;
 
-        if (onlineVisible) {
-            String onlineLabel = vietnamese ? "Ẩn trạng thái hoạt động" : "Hide activity status";
-            ZaloUi.toggleRow(
-                list, context, onlineLabel, "user_status",
-                prefs.getBoolean(AquaMorphePrefs.HIDE_ONLINE_STATUS, AquaMorphePrefs.DEFAULT_HIDE_ONLINE_STATUS),
-                darkMode, nativeTitle,
-                (button, checked) -> {
-                    if (prefs.getBoolean(AquaMorphePrefs.HIDE_ONLINE_STATUS, AquaMorphePrefs.DEFAULT_HIDE_ONLINE_STATUS) == checked) {
-                        return;
-                    }
-                    boolean originalSharing = OnlineStatus.originalOnlineSharing();
-                    boolean hasSavedSharing = prefs.contains(AquaMorphePrefs.SAVED_ONLINE_SHARING);
-                    boolean savedSharing = hasSavedSharing
-                        ? prefs.getBoolean(AquaMorphePrefs.SAVED_ONLINE_SHARING, true) : originalSharing;
-                    prefs.edit().putBoolean(AquaMorphePrefs.HIDE_ONLINE_STATUS, checked).apply();
-                    try {
-                        if (checked) {
-                            if (!hasSavedSharing) {
-                                prefs.edit().putBoolean(AquaMorphePrefs.SAVED_ONLINE_SHARING, originalSharing).apply();
-                            }
-                            OnlineStatus.applyOriginalOnlineSharing(false);
-                        } else {
-                            OnlineStatus.applyOriginalOnlineSharing(savedSharing);
-                            prefs.edit().remove(AquaMorphePrefs.SAVED_ONLINE_SHARING).apply();
+        boolean firstGroup = true;
+
+        if (hasPrivacy) {
+            ZaloUi.addGroup(list, context, vietnamese ? "Quyền riêng tư" : "Privacy", darkMode, !firstGroup);
+            firstGroup = false;
+
+            if (onlineVisible) {
+                String onlineLabel = vietnamese ? "Ẩn trạng thái hoạt động" : "Hide activity status";
+                ZaloUi.toggleRow(
+                    list, context, onlineLabel, "user_status",
+                    prefs.getBoolean(AquaMorphePrefs.HIDE_ONLINE_STATUS, AquaMorphePrefs.DEFAULT_HIDE_ONLINE_STATUS),
+                    darkMode, nativeTitle,
+                    (button, checked) -> {
+                        if (prefs.getBoolean(AquaMorphePrefs.HIDE_ONLINE_STATUS, AquaMorphePrefs.DEFAULT_HIDE_ONLINE_STATUS) == checked) {
+                            return;
                         }
-                        OnlineStatus.publishOnlineState(103);
-                    } catch (LinkageError | RuntimeException failure) {
-                        Log.e(TAG, "Online status toggle failed, reverted", failure);
+                        boolean originalSharing = OnlineStatus.originalOnlineSharing();
+                        boolean hasSavedSharing = prefs.contains(AquaMorphePrefs.SAVED_ONLINE_SHARING);
+                        boolean savedSharing = hasSavedSharing
+                            ? prefs.getBoolean(AquaMorphePrefs.SAVED_ONLINE_SHARING, true) : originalSharing;
+                        prefs.edit().putBoolean(AquaMorphePrefs.HIDE_ONLINE_STATUS, checked).apply();
                         try {
-                            OnlineStatus.applyOriginalOnlineSharing(originalSharing);
-                        } catch (LinkageError | RuntimeException ignored) {
-                            // Best effort revert.
+                            if (checked) {
+                                if (!hasSavedSharing) {
+                                    prefs.edit().putBoolean(AquaMorphePrefs.SAVED_ONLINE_SHARING, originalSharing).apply();
+                                }
+                                OnlineStatus.applyOriginalOnlineSharing(false);
+                            } else {
+                                OnlineStatus.applyOriginalOnlineSharing(savedSharing);
+                                prefs.edit().remove(AquaMorphePrefs.SAVED_ONLINE_SHARING).apply();
+                            }
+                            OnlineStatus.publishOnlineState(103);
+                        } catch (LinkageError | RuntimeException failure) {
+                            Log.e(TAG, "Online status toggle failed, reverted", failure);
+                            try {
+                                OnlineStatus.applyOriginalOnlineSharing(originalSharing);
+                            } catch (LinkageError | RuntimeException ignored) {
+                                // Best effort revert.
+                            }
+                            prefs.edit().putBoolean(AquaMorphePrefs.HIDE_ONLINE_STATUS, !checked).apply();
+                            button.setChecked(!checked);
+                            Toast.makeText(
+                                context,
+                                vietnamese ? "Không thể cập nhật trạng thái kết nối" : "Unable to update connection status",
+                                Toast.LENGTH_SHORT
+                            ).show();
                         }
-                        prefs.edit().putBoolean(AquaMorphePrefs.HIDE_ONLINE_STATUS, !checked).apply();
-                        button.setChecked(!checked);
-                        Toast.makeText(
-                            context,
-                            vietnamese ? "Không thể cập nhật trạng thái kết nối" : "Unable to update connection status",
-                            Toast.LENGTH_SHORT
-                        ).show();
                     }
-                }
-            );
+                );
+            }
+
+            if ((features & FEATURE_READ_RECEIPTS) != 0) {
+                String readLabel = vietnamese ? "Ẩn trạng thái đã xem" : "Hide read receipts";
+                String markAsReadLabel = vietnamese ? "Hiện nút Đánh dấu đã xem" : "Show Mark as read button";
+                LinearLayout readGroup = ZaloUi.linkedRows(list, context, darkMode);
+                View[] markAsReadItem = { null };
+                boolean hideRead = prefs.getBoolean(AquaMorphePrefs.HIDE_READ_RECEIPTS, AquaMorphePrefs.DEFAULT_HIDE_READ_RECEIPTS);
+                ZaloUi.toggleRow(
+                    readGroup, context, readLabel, "read_message", hideRead, darkMode, nativeTitle,
+                    (button, checked) -> {
+                        prefs.edit().putBoolean(AquaMorphePrefs.HIDE_READ_RECEIPTS, checked).apply();
+                        if (markAsReadItem[0] != null) ZaloUi.setChildRowVisible(list, markAsReadItem[0], checked, true);
+                    }
+                );
+                markAsReadItem[0] = ZaloUi.toggleRow(
+                    readGroup, context, markAsReadLabel, "bubble_multiselect",
+                    prefs.getBoolean(AquaMorphePrefs.SHOW_MARK_AS_READ_BUTTON, AquaMorphePrefs.DEFAULT_SHOW_MARK_AS_READ_BUTTON),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.SHOW_MARK_AS_READ_BUTTON, checked).apply()
+                );
+                markAsReadItem[0].setVisibility(hideRead ? View.VISIBLE : View.GONE);
+            }
+
+            if ((features & FEATURE_CONVERSATION_PROTECTION) != 0) {
+                String protectionLabel = vietnamese ? "Gỡ giới hạn hội thoại được bảo vệ" : "Bypass conversation protection";
+                ZaloUi.toggleRow(
+                    list, context, protectionLabel, "shield",
+                    prefs.getBoolean(
+                        AquaMorphePrefs.BYPASS_CONVERSATION_PROTECTION,
+                        AquaMorphePrefs.DEFAULT_BYPASS_CONVERSATION_PROTECTION
+                    ),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.BYPASS_CONVERSATION_PROTECTION, checked).apply()
+                );
+            }
+
+            if ((features & FEATURE_RECALLED_MESSAGES) != 0) {
+                String recalledLabel = vietnamese ? "Giữ & khôi phục tin nhắn đã thu hồi" : "Keep & restore recalled messages";
+                ZaloUi.toggleRow(
+                    list, context, recalledLabel, "recall",
+                    prefs.getBoolean(AquaMorphePrefs.KEEP_RECALLED_MESSAGES, AquaMorphePrefs.DEFAULT_KEEP_RECALLED_MESSAGES),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.KEEP_RECALLED_MESSAGES, checked).apply()
+                );
+            }
         }
 
-        if ((features & FEATURE_REACTION) != 0) {
-            String reactionLabel = vietnamese ? "Mở khóa biểu tượng cảm xúc" : "Unlock reaction icons";
-            ZaloUi.toggleRow(
-                list, context, reactionLabel, "face_smile",
-                prefs.getBoolean(AquaMorphePrefs.REACTION, AquaMorphePrefs.DEFAULT_REACTION),
-                darkMode, nativeTitle,
-                (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.REACTION, checked).apply()
-            );
+        if (hasChatMedia) {
+            ZaloUi.addGroup(list, context, vietnamese ? "Trò chuyện & Ảnh" : "Chat & Media", darkMode, !firstGroup);
+            firstGroup = false;
+
+            if ((features & FEATURE_REACTION) != 0) {
+                String reactionLabel = vietnamese ? "Mở khóa biểu tượng cảm xúc" : "Unlock reaction icons";
+                ZaloUi.toggleRow(
+                    list, context, reactionLabel, "face_smile",
+                    prefs.getBoolean(AquaMorphePrefs.REACTION, AquaMorphePrefs.DEFAULT_REACTION),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.REACTION, checked).apply()
+                );
+            }
+
+            if ((features & FEATURE_ORIGINAL_PHOTOS) != 0) {
+                String originalPhotosLabel = vietnamese ? "Mở khóa gửi ảnh chất lượng gốc" : "Unlock original quality photos";
+                ZaloUi.toggleRow(
+                    list, context, originalPhotosLabel, "photo",
+                    prefs.getBoolean(
+                        AquaMorphePrefs.UNLOCK_ORIGINAL_PHOTOS,
+                        AquaMorphePrefs.DEFAULT_UNLOCK_ORIGINAL_PHOTOS
+                    ),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.UNLOCK_ORIGINAL_PHOTOS, checked).apply()
+                );
+            }
         }
 
-        if ((features & FEATURE_READ_RECEIPTS) != 0) {
-            String readLabel = vietnamese ? "Ẩn trạng thái đã xem" : "Hide read receipts";
-            String markAsReadLabel = vietnamese ? "Hiện nút Đánh dấu đã xem" : "Show Mark as read button";
-            LinearLayout readGroup = ZaloUi.linkedRows(list, context, darkMode);
-            View[] markAsReadItem = { null };
-            boolean hideRead = prefs.getBoolean(AquaMorphePrefs.HIDE_READ_RECEIPTS, AquaMorphePrefs.DEFAULT_HIDE_READ_RECEIPTS);
-            ZaloUi.toggleRow(
-                readGroup, context, readLabel, "read_message", hideRead, darkMode, nativeTitle,
-                (button, checked) -> {
-                    prefs.edit().putBoolean(AquaMorphePrefs.HIDE_READ_RECEIPTS, checked).apply();
-                    if (markAsReadItem[0] != null) ZaloUi.setChildRowVisible(list, markAsReadItem[0], checked, true);
-                }
-            );
-            markAsReadItem[0] = ZaloUi.toggleRow(
-                readGroup, context, markAsReadLabel, "bubble_multiselect",
-                prefs.getBoolean(AquaMorphePrefs.SHOW_MARK_AS_READ_BUTTON, AquaMorphePrefs.DEFAULT_SHOW_MARK_AS_READ_BUTTON),
-                darkMode, nativeTitle,
-                (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.SHOW_MARK_AS_READ_BUTTON, checked).apply()
-            );
-            markAsReadItem[0].setVisibility(hideRead ? View.VISIBLE : View.GONE);
+        if (hasAds) {
+            ZaloUi.addGroup(list, context, vietnamese ? "Chặn quảng cáo" : "Ad Blocker", darkMode, !firstGroup);
+            firstGroup = false;
+
+            if ((features & FEATURE_FEED_ADS) != 0) {
+                String feedAdsLabel = vietnamese ? "Ẩn quảng cáo Bảng tin" : "Hide feed ads";
+                ZaloUi.toggleRow(
+                    list, context, feedAdsLabel, "new_feed",
+                    prefs.getBoolean(AquaMorphePrefs.HIDE_FEED_ADS, AquaMorphePrefs.DEFAULT_HIDE_FEED_ADS),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.HIDE_FEED_ADS, checked).apply()
+                );
+            }
+
+            if ((features & FEATURE_VIDEO_ADS) != 0) {
+                String videoAdsLabel = vietnamese ? "Ẩn quảng cáo Zalo Video" : "Hide Zalo Video ads";
+                ZaloUi.toggleRow(
+                    list, context, videoAdsLabel, "video",
+                    prefs.getBoolean(AquaMorphePrefs.HIDE_ZALO_VIDEO_ADS, AquaMorphePrefs.DEFAULT_HIDE_ZALO_VIDEO_ADS),
+                    darkMode, nativeTitle,
+                    (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.HIDE_ZALO_VIDEO_ADS, checked).apply()
+                );
+            }
+
+            if ((features & FEATURE_MESSAGE_ADS) != 0) {
+                String messageAdsLabel = vietnamese ? "Ẩn quảng cáo trong Tin nhắn" : "Hide ads in Messages";
+                ZaloUi.toggleRow(
+                    list, context, messageAdsLabel, "chat_block",
+                    prefs.getBoolean(AquaMorphePrefs.HIDE_MESSAGE_ADS, AquaMorphePrefs.DEFAULT_HIDE_MESSAGE_ADS),
+                    darkMode, nativeTitle,
+                    (button, checked) -> {
+                        prefs.edit().putBoolean(AquaMorphePrefs.HIDE_MESSAGE_ADS, checked).apply();
+                        MessagesTab.refreshList();
+                    }
+                );
+            }
         }
 
-        if ((features & FEATURE_CONVERSATION_PROTECTION) != 0) {
-            String protectionLabel = vietnamese ? "Gỡ giới hạn hội thoại được bảo vệ" : "Bypass conversation protection";
-            ZaloUi.toggleRow(
-                list, context, protectionLabel, "shield",
-                prefs.getBoolean(
-                    AquaMorphePrefs.BYPASS_CONVERSATION_PROTECTION,
-                    AquaMorphePrefs.DEFAULT_BYPASS_CONVERSATION_PROTECTION
-                ),
-                darkMode, nativeTitle,
-                (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.BYPASS_CONVERSATION_PROTECTION, checked).apply()
-            );
-        }
-
-        if ((features & FEATURE_RECALLED_MESSAGES) != 0) {
-            String recalledLabel = vietnamese ? "Giữ tin nhắn đã thu hồi" : "Keep recalled messages";
-            ZaloUi.toggleRow(
-                list, context, recalledLabel, "recall",
-                prefs.getBoolean(AquaMorphePrefs.KEEP_RECALLED_MESSAGES, AquaMorphePrefs.DEFAULT_KEEP_RECALLED_MESSAGES),
-                darkMode, nativeTitle,
-                (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.KEEP_RECALLED_MESSAGES, checked).apply()
-            );
-        }
-
-        if ((features & FEATURE_FEED_ADS) != 0) {
-            String feedAdsLabel = vietnamese ? "Ẩn quảng cáo Bảng tin" : "Hide feed ads";
-            ZaloUi.toggleRow(
-                list, context, feedAdsLabel, "new_feed",
-                prefs.getBoolean(AquaMorphePrefs.HIDE_FEED_ADS, AquaMorphePrefs.DEFAULT_HIDE_FEED_ADS),
-                darkMode, nativeTitle,
-                (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.HIDE_FEED_ADS, checked).apply()
-            );
-        }
-
-        if ((features & FEATURE_VIDEO_ADS) != 0) {
-            String videoAdsLabel = vietnamese ? "Ẩn quảng cáo Zalo Video" : "Hide Zalo Video ads";
-            ZaloUi.toggleRow(
-                list, context, videoAdsLabel, "video",
-                prefs.getBoolean(AquaMorphePrefs.HIDE_ZALO_VIDEO_ADS, AquaMorphePrefs.DEFAULT_HIDE_ZALO_VIDEO_ADS),
-                darkMode, nativeTitle,
-                (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.HIDE_ZALO_VIDEO_ADS, checked).apply()
-            );
-        }
-
-        if ((features & FEATURE_MESSAGE_ADS) != 0) {
-            String messageAdsLabel = vietnamese ? "Ẩn quảng cáo trong Tin nhắn" : "Hide ads in Messages";
-            ZaloUi.toggleRow(
-                list, context, messageAdsLabel, "chat_block",
-                prefs.getBoolean(AquaMorphePrefs.HIDE_MESSAGE_ADS, AquaMorphePrefs.DEFAULT_HIDE_MESSAGE_ADS),
-                darkMode, nativeTitle,
-                (button, checked) -> {
-                    prefs.edit().putBoolean(AquaMorphePrefs.HIDE_MESSAGE_ADS, checked).apply();
-                    MessagesTab.refreshList();
-                }
-            );
-        }
-
-        if ((features & FEATURE_ORIGINAL_PHOTOS) != 0) {
-            String originalPhotosLabel = vietnamese ? "Mở khóa gửi ảnh chất lượng gốc" : "Unlock original quality photos";
-            ZaloUi.toggleRow(
-                list, context, originalPhotosLabel, "photo",
-                prefs.getBoolean(
-                    AquaMorphePrefs.UNLOCK_ORIGINAL_PHOTOS,
-                    AquaMorphePrefs.DEFAULT_UNLOCK_ORIGINAL_PHOTOS
-                ),
-                darkMode, nativeTitle,
-                (button, checked) -> prefs.edit().putBoolean(AquaMorphePrefs.UNLOCK_ORIGINAL_PHOTOS, checked).apply()
-            );
-        }
-
-        if ((features & FEATURE_LIQUID_GLASS_NAV_BAR) != 0) {
+        if (hasAppearance) {
+            ZaloUi.addGroup(list, context, vietnamese ? "Giao diện" : "Appearance", darkMode, !firstGroup);
             String liquidGlassLabel = vietnamese ? "Thanh điều hướng kính lỏng" : "Liquid Glass navigation bar";
             ZaloUi.toggleRow(
                 list, context, liquidGlassLabel, "magic_stick",
@@ -289,9 +502,6 @@ public final class AquaMorpheSettingsPage {
             );
         }
 
-        if (state.needsBottomSpacer) {
-            ZaloUi.addSectionSpacer(list, context, darkMode);
-        }
         ZaloUi.trimGroupDividers(list);
     }
 }

@@ -48,7 +48,7 @@ public final class ZaloUi {
     private static final int CHILD_SLIDE_DP = 12;
     private static final long CHILD_ANIMATION_MS = 200;
 
-    static int dp(Context context, int value) {
+    public static int dp(Context context, int value) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
             context.getResources().getDisplayMetrics());
     }
@@ -110,27 +110,27 @@ public final class ZaloUi {
         }
     }
 
-    private static int surfaceColor(Context context, boolean darkMode) {
+    public static int surfaceColor(Context context, boolean darkMode) {
         if (darkMode) return attrColor(context, "layer_background", 0xFF121212);
         return resourceColor(context, "ui_background",
             themeColor(context, android.R.attr.colorBackground, 0xFFFFFFFF));
     }
 
-    private static int sectionColor(Context context, boolean darkMode) {
+    public static int sectionColor(Context context, boolean darkMode) {
         return darkMode ? attrColor(context, "surface_background", 0xFF1E1E1E) : SECTION;
     }
 
-    private static int dividerColor(Context context, boolean darkMode) {
+    public static int dividerColor(Context context, boolean darkMode) {
         return darkMode ? attrColor(context, "divider_01", 0xFF303030) : DIVIDER;
     }
 
-    private static int textColor(Context context, boolean darkMode) {
+    public static int textColor(Context context, boolean darkMode) {
         return darkMode ? 0xFFFFFFFF
             : resourceColor(context, "list_item_title",
                 themeColor(context, android.R.attr.textColorPrimary, 0xFF222222));
     }
 
-    private static TextView label(Context context, String value, boolean darkMode) {
+    public static TextView label(Context context, String value, boolean darkMode) {
         TextView text;
         try {
             Constructor<?> constructor = Class.forName("com.zing.zalo.ui.widget.RobotoTextView")
@@ -196,13 +196,34 @@ public final class ZaloUi {
     }
 
     public static void addGroup(LinearLayout list, Context context, String title, boolean darkMode) {
-        addSectionSpacer(list, context, darkMode);
+        addGroup(list, context, title, darkMode, true);
+    }
+
+    public static void addGroup(LinearLayout list, Context context, String title, boolean darkMode, boolean topSpacer) {
+        if (topSpacer) addSectionSpacer(list, context, darkMode);
         TextView heading = label(context, title, darkMode);
         heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         heading.setTextColor(groupColor(darkMode));
         heading.setPadding(dp(context, 16), 0, 0, 0);
         heading.setBackgroundColor(surfaceColor(context, darkMode));
         list.addView(heading, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 48)));
+    }
+
+    public static View navigationRow(LinearLayout list, Context context, String title, String icon,
+                                     boolean darkMode, TextView nativeTitle, View.OnClickListener onClick) {
+        View wrapper = row(context, title, zdsIcon(context, icon, darkMode), darkMode, nativeTitle);
+        LinearLayout content = (LinearLayout) ((ViewGroup) wrapper).getChildAt(0);
+        Drawable chevron = zdsIconTinted(context, "chevron_right", secondaryText(darkMode));
+        if (chevron != null) {
+            View trailing = new View(context);
+            trailing.setBackground(chevron);
+            LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20));
+            trailingParams.leftMargin = dp(context, 12);
+            content.addView(trailing, trailingParams);
+        }
+        wrapper.setOnClickListener(onClick);
+        list.addView(wrapper);
+        return wrapper;
     }
 
     public static View toggleRow(LinearLayout list, Context context, String title, String icon, boolean checked,
@@ -398,6 +419,10 @@ public final class ZaloUi {
     }
 
     public static Drawable zdsIcon(Context context, String name, boolean darkMode) {
+        return zdsIconTinted(context, name, accentColor(darkMode));
+    }
+
+    public static Drawable zdsIconTinted(Context context, String name, int tintColor) {
         int id = context.getResources().getIdentifier("zds_ic_" + name + "_line_24", "drawable",
             context.getPackageName());
         if (id == 0) return null;
@@ -405,7 +430,7 @@ public final class ZaloUi {
             Drawable icon = context.getDrawable(id);
             if (icon == null) return null;
             icon = icon.mutate();
-            icon.setTint(accentColor(darkMode));
+            icon.setTint(tintColor);
             ZDS_ICONS.add(icon);
             return icon;
         } catch (RuntimeException ignored) {
