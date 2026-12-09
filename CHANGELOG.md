@@ -1,3 +1,11 @@
+## [1.3.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.2.0...v1.3.0) (2026-12-09)
+
+### ✨ New Features
+
+* **Zalo:** Intercept offline batch recalls and draw clear recalled badge beside sent time ([d7724b7](https://github.com/anhtuan1402/aquamorphe/commit/d7724b71d5ad6c65753da496ea32e7525f1dc426))
+* **Zalo:** Redesign Liquid Glass navigation bar with vibrant refraction and crystal lens ([3197858](https://github.com/anhtuan1402/aquamorphe/commit/319785839358a08489ea7b178e656607049a65fb))
+* **Zalo:** Show single AquaMorphe Settings entry opening a dedicated settings screen ([230f5b7](https://github.com/anhtuan1402/aquamorphe/commit/230f5b72940a873fe982567dde1bcd4b3bee6a9e))
+
 ## [1.2.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.1.0...v1.2.0) (2026-12-09)
 
 ### ✨ New Features

@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "patches": [
     {
       "name": "Bypass conversation protection",
@@ -242,7 +242,7 @@
     },
     {
       "name": "Keep recalled messages",
-      "description": "Keep received messages and locally available photos after another user recalls them, when enabled in AquaMorphe Settings.",
+      "description": "Keep and restore received messages (including live and offline/deferred recalls) with a clear recalled badge beside the sent time when enabled in AquaMorphe Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
