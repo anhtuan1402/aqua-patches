@@ -1,6 +1,7 @@
 package app.aquamorphe.extension.zalo.backup;
 
 import android.accounts.Account;
+import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -324,6 +325,7 @@ public final class DriveTokenRecovery {
     }
 
     @SuppressWarnings("deprecation")
+    @SuppressLint("NotificationPermission")
     private static boolean postNotification(Context context, NotificationManager manager, int id,
                                             Intent target, String title, String text) {
         boolean vietnamese = ZaloEnv.isVietnamese(context);

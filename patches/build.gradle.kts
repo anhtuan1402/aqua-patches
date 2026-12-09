@@ -63,11 +63,9 @@ tasks {
         }
     }
 
-    sourceSets["main"].kotlin.srcDir(generatedPatchVersionDir)
-
-    named("compileKotlin") {
-        dependsOn(generatePatchVersion)
-    }
+    // Passing the task provider directly registers its output directory AND wires implicit task
+    // dependencies for compileKotlin, sourcesJar, checkAndroidApi, and any other source consumers.
+    sourceSets["main"].kotlin.srcDir(generatePatchVersion)
 
     val patchesFile = jar.flatMap { it.archiveFile }
 
