@@ -1,8 +1,7 @@
 {
-  "created_at": "2026-12-09T04:48:23",
-  "description": "## 1.0.0 (2026-12-09)\n\n### ✨ New Features\n\n* **Zalo:** Add Zalo patches, Drive backup via microG, and inline settings ([3f24276](https://github.com/anhtuan1402/zeplaopatch/commit/3f2427699a4fe70d176825b9eb6c1af218034d1a))\n\n### 🐛 Bug Fixes\n\n* Serialize release workflow and clean up orphaned release tags ([b6551f3](https://github.com/anhtuan1402/zeplaopatch/commit/b6551f3eb65a671f662cf2818dc2a29e9bda9412))",
-  "download_url": "https://github.com/anhtuan1402/zeplaopatch/releases/download/v1.0.0/patches-1.0.0.mpp",
+  "created_at": "2026-12-09T06:20:24",
+  "description": "## [1.0.1](https://github.com/anhtuan1402/zeplaopatch/compare/v1.0.0...v1.0.1) (2026-12-09)\n\n### 🐛 Bug Fixes\n\n* Remove morphe-signing.pub to match unsigned GitHub releases ([5e230b9](https://github.com/anhtuan1402/zeplaopatch/commit/5e230b92367ec09e0155010aa401de6a58a1bb06))",
+  "download_url": "https://github.com/anhtuan1402/zeplaopatch/releases/download/v1.0.1/patches-1.0.1.mpp",
   "signature_download_url": "",
-  "version": "1.0.0",
-  "public_key": "feifiwYVsIkAgU4M1PEh9xgPTOlWQOgRYKwz0zUwnOE="
+  "version": "1.0.1"
 }
