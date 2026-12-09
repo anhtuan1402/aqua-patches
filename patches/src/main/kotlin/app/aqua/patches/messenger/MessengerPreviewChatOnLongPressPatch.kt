@@ -45,7 +45,6 @@ private object ThreadListPreviewPrewarmFingerprint : Fingerprint(
 // Static eligibility check returning null when preview is allowed, or a disallow reason enum
 // (e.g. MESSAGE_REQUEST_OR_SPAM, RESTRICTED, DISAPPEARING_MESSAGES, AI_THREAD).
 private object PreviewEligibilityCheckFingerprint : Fingerprint(
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
     returnType = "L",
     parameters = listOf("Lcom/facebook/messaging/model/threads/ThreadSummary;", "L"),
     filters = listOf(
@@ -53,14 +52,17 @@ private object PreviewEligibilityCheckFingerprint : Fingerprint(
             definingClass = "Lcom/facebook/xapp/messaging/msys/threadsummary/metadata/thread/MsysThreadTypeMetadata;",
             opcode = Opcode.SGET_OBJECT,
         ),
+        literal(306),
         methodCall(
             definingClass = "Lcom/facebook/xapp/messaging/capability/vector/Capabilities;",
             parameters = listOf("I"),
             returnType = "Z",
         ),
-        literal(306),
         literal(314),
     ),
+    custom = { method, _ ->
+        (method.accessFlags and AccessFlags.STATIC.value) != 0
+    },
 )
 
 private object InboxPreviewCreateViewFingerprint : Fingerprint(

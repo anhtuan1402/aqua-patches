@@ -22,28 +22,26 @@ private const val POPOVER_VIEW =
 // Static enter animation helper on ConversationContextMenuView (e.g. P6(ConversationContextMenuView, boolean)V).
 private object ContextMenuEnterFingerprint : Fingerprint(
     definingClass = CONTEXT_MENU_VIEW,
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
     returnType = "V",
     parameters = listOf(CONTEXT_MENU_VIEW, "Z"),
     filters = listOf(
-        string("popOverView"),
-        string("highLightView"),
-        string("viewBinding"),
         string("translationY"),
+        string("viewBinding"),
+        string("highLightView"),
+        string("popOverView"),
     ),
 )
 
 // Instance exit animation method on ConversationContextMenuView (e.g. b7(String)V).
 private object ContextMenuExitFingerprint : Fingerprint(
     definingClass = CONTEXT_MENU_VIEW,
-    accessFlags = listOf(AccessFlags.PUBLIC),
     returnType = "V",
     parameters = listOf("Ljava/lang/String;"),
     filters = listOf(
-        string("popOverView"),
-        string("highLightView"),
-        string("viewBinding"),
         string("translationY"),
+        string("viewBinding"),
+        string("highLightView"),
+        string("popOverView"),
     ),
 )
 
