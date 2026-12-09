@@ -1,3 +1,10 @@
+## [1.4.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.3.0...v1.4.0) (2026-12-09)
+
+### ✨ New Features
+
+* **Messenger:** Add Messenger 589.0.0.118.98 patches and fix Gradle 9 CI build ([acd2506](https://github.com/anhtuan1402/aquamorphe/commit/acd25068b7a9c457b6e56de3aa2e77af6e38ddd9))
+* **Zalo:** Add hide typing, call confirmation, hide extra tabs, update blocker, and patch update notifier ([1dd36ce](https://github.com/anhtuan1402/aquamorphe/commit/1dd36ceefad696e8522a67de4f54c47a5b97e711))
+
 ## [1.3.0](https://github.com/anhtuan1402/aquamorphe/compare/v1.2.0...v1.3.0) (2026-12-09)
 
 ### ✨ New Features
