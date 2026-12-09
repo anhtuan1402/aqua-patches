@@ -1,13 +1,14 @@
 package app.aquamorphe.patches.zalo
 
+import app.aquamorphe.patches.shared.Constants.COMPATIBILITY_ZALO
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
 import app.morphe.patcher.util.smali.ExternalLabel
-import app.aquamorphe.patches.shared.Constants.COMPATIBILITY_ZALO
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
@@ -17,6 +18,7 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val MESSAGE_ID_CLASS = "Lcom/zing/zalo/data/entity/chat/message/MessageId;"
+private const val CHAT_ROW_CLASS = "Lcom/zing/zalo/ui/chat/chatrow/ChatRow;"
 
 private object IncomingUndoFingerprint : Fingerprint(
     returnType = "V",
@@ -40,7 +42,7 @@ private object IncomingDeleteControlFingerprint : Fingerprint(
 @Suppress("unused")
 val keepRecalledMessagesPatch = patch(
     name = "Keep recalled messages",
-    description = "Keep received messages and locally available photos after another user recalls them, when enabled in AquaMorphe Settings.",
+    description = "Keep and restore received messages (including live and offline/deferred recalls) with a clear recalled badge beside the sent time when enabled in AquaMorphe Settings.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_ZALO)
@@ -57,6 +59,7 @@ val keepRecalledMessagesPatch = patch(
 
         val message = undo.parameters.single().type
         check(control.parameters.size == 3 && control.parameters[0].type == message)
+        val deletePayloadType = control.parameters[1].type
         val controlEvent = control.parameters[2].type
         check(undo.implementation!!.registerCount - undo.parameters.size - 1 >= 2)
         check(control.implementation!!.registerCount - control.parameters.size - 1 >= 2)
@@ -108,34 +111,69 @@ val keepRecalledMessagesPatch = patch(
             )
         }
 
+        // Also intercept batch / offline deferred DELETE_FOR_EVERYONE recalls before they queue DB deletions.
         val deleteBatch = mutableClassDefBy(undo.definingClass).methods.single {
             it.name == "b" && it.parameterTypes == listOf(message, "Z") && it.returnType == "V"
         }
+        check(deleteBatch.implementation!!.registerCount - deleteBatch.parameters.size - 1 >= 4)
+        val batchInsns = deleteBatch.implementation!!.instructions.toList()
+        val deletePayloadField = batchInsns
+            .filter { it.opcode == Opcode.IGET_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.definingClass == message && it.type == deletePayloadType }
+        val dfeTypeField = batchInsns
+            .filter { it.opcode == Opcode.IGET }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.definingClass == deletePayloadType && it.type == "I" }
+        val deleteItemsField = batchInsns
+            .filter { it.opcode == Opcode.IGET_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.definingClass == deletePayloadType && it.type == "Ljava/util/ArrayList;" }
+        val batchOriginalStart = batchInsns.first()
         deleteBatch.addInstructions(
             0,
             """
-                invoke-static/range {p1 .. p2}, $RECALLED_MESSAGES->traceDeleteBatch(Ljava/lang/Object;Z)V
+                move-object/from16 v3, p1
+                iget-object v0, v3, $deletePayloadField
+                if-eqz v0, :aquamorphe_original_delete_batch
+                iget v1, v0, $dfeTypeField
+                const/4 v2, 0x1
+                if-ne v1, v2, :aquamorphe_original_delete_batch
+                iget-object v2, v0, $deleteItemsField
+                iget-object v0, v3, $senderField
+                invoke-static {v0, v2}, $RECALLED_MESSAGES->handleIncomingDeleteBatch(Ljava/lang/String;Ljava/util/List;)Z
+                move-result v0
+                if-eqz v0, :aquamorphe_original_delete_batch
+                return-void
             """.trimIndent(),
+            ExternalLabel("aquamorphe_original_delete_batch", batchOriginalStart),
         )
 
-        val row = mutableClassDefBy("Lcom/zing/zalo/ui/chat/chatrow/ChatRow;")
+        val row = mutableClassDefBy(CHAT_ROW_CLASS)
         val timeText = row.methods.single {
             it.name == "getCurrentTimeText" && it.parameterTypes.isEmpty() &&
                 it.returnType == "Ljava/lang/String;"
         }
         var wrapped = 0
+        var timeTextField: FieldReference? = null
         row.methods.filter { it.implementation != null && it != timeText }.forEach { caller ->
             val list = caller.implementation!!.instructions.toList()
             list.indices.reversed().forEach { index ->
                 val invoke = list[index] as? FiveRegisterInstruction ?: return@forEach
                 val ref = (invoke as? ReferenceInstruction)?.reference as? MethodReference ?: return@forEach
-                if (ref.definingClass != "Lcom/zing/zalo/ui/chat/chatrow/ChatRow;" ||
+                if (ref.definingClass != CHAT_ROW_CLASS ||
                     ref.name != "getCurrentTimeText" || ref.parameterTypes.isNotEmpty()
                 ) return@forEach
                 val result = list[index + 1]
                 check(result.opcode == Opcode.MOVE_RESULT_OBJECT)
                 val resultRegister = (result as OneRegisterInstruction).registerA
                 check(invoke.registerCount == 1 && invoke.registerC != resultRegister)
+                if (index + 2 < list.size && list[index + 2].opcode == Opcode.IPUT_OBJECT) {
+                    val field = (list[index + 2] as ReferenceInstruction).reference as FieldReference
+                    if (field.definingClass == CHAT_ROW_CLASS && field.type == "Ljava/lang/String;") {
+                        timeTextField = field
+                    }
+                }
                 caller.addInstructions(
                     index + 2,
                     """
@@ -147,6 +185,41 @@ val keepRecalledMessagesPatch = patch(
             }
         }
         check(wrapped == 2) { "Expected two getCurrentTimeText call sites, found $wrapped" }
+        val resolvedTimeField = checkNotNull(timeTextField) { "Failed to resolve ChatRow time text field" }
+
+        // Hook Canvas.drawText calls that render the timestamp field so recalled messages get a clear pill badge.
+        var drawSites = 0
+        row.methods.filter {
+            it.implementation != null && it.parameterTypes.firstOrNull() == "Landroid/graphics/Canvas;"
+        }.forEach { drawMethod ->
+            val insns = drawMethod.implementation!!.instructions.toList()
+            insns.indices.reversed().forEach { idx ->
+                val invoke = insns[idx] as? FiveRegisterInstruction ?: return@forEach
+                if (invoke.opcode != Opcode.INVOKE_VIRTUAL || invoke.registerCount != 5) return@forEach
+                val ref = (invoke as? ReferenceInstruction)?.reference as? MethodReference ?: return@forEach
+                if (ref.definingClass != "Landroid/graphics/Canvas;" ||
+                    ref.name != "drawText" ||
+                    ref.parameterTypes != listOf("Ljava/lang/String;", "F", "F", "Landroid/graphics/Paint;")
+                ) return@forEach
+
+                val textReg = invoke.registerD
+                val loadsTimeField = (maxOf(0, idx - 8) until idx).any { prev ->
+                    val candidate = insns[prev]
+                    candidate.opcode == Opcode.IGET_OBJECT &&
+                        (candidate as OneRegisterInstruction).registerA == textReg &&
+                        (candidate as ReferenceInstruction).reference == resolvedTimeField
+                }
+                if (!loadsTimeField) return@forEach
+
+                drawMethod.replaceInstruction(
+                    idx,
+                    "invoke-static {v${invoke.registerC}, v${invoke.registerD}, v${invoke.registerE}, v${invoke.registerF}, v${invoke.registerG}}, " +
+                        "$RECALLED_MESSAGES->drawTimeText(Landroid/graphics/Canvas;Ljava/lang/String;FFLandroid/graphics/Paint;)V",
+                )
+                drawSites++
+            }
+        }
+        check(drawSites == 2) { "Expected two ChatRow timestamp drawText sites, found $drawSites" }
 
         val timeVisible = row.methods.single { method ->
             val impl = method.implementation ?: return@single false
