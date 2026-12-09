@@ -1,3 +1,9 @@
+## [1.6.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.6.0...v1.6.1) (2026-12-09)
+
+### 🐛 Bug Fixes
+
+* **Messenger, Zalo:** Fix sequential filter order and accessFlags in chat preview fingerprints ([f8e5300](https://github.com/anhtuan1402/aqua-patches/commit/f8e5300e47d28e8e408e16b2542c593b894d0982))
+
 ## [1.6.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.5.0...v1.6.0) (2026-12-09)
 
 ### ✨ New Features
