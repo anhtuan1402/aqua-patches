@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.7.0** (`main`) · **48 patches** across **3 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.8.0** (`main`) · **47 patches** across **3 apps** · back to [README](README.md)
 
 ---
 
@@ -23,7 +23,7 @@
 | **Hide Facebook ads &amp; suggestions** | Filters Sponsored posts, Multi-Ads, People You May Know, Suggested Pages, and Quick Promotions from News Feed. Configurable in Aqua Settings. |
 | **Hide Meta AI** | Hides Meta AI comment suggestion pills, NUX banners, search prompts, and floating AI buttons. Configurable in Aqua Settings. |
 | **Hide navigation tabs** | Lets you hide unused tabs (Reels, Video, Marketplace, Friends, Dating) from Facebook's navigation bar live in Aqua Settings. |
-| **Liquid Glass navigation bar** | Transforms Facebook's navigation tab bar into a floating translucent Liquid Glass crystal capsule with specular sheen. Supports live toggling in Aqua Settings. |
+| **Liquid Glass navigation bar** | Moves Facebook's navigation tab bar to the bottom and renders a real-time GPU Liquid Glass floating bar (AGSL refraction, color-adapting edge light, spring capsule, magnifying press droplet) with auto-hide on scroll and live Aqua Settings toggles. |
 | **One-tap Media Downloader** | Adds a floating one-tap Aqua download button to save HD Videos, Reels, Stories, and full-resolution Photos directly to Movies/Aqua and Pictures/Aqua. |
 | **Open links in external browser &amp; clean tracking** | Opens links in your default external browser instead of Facebook's in-app browser and strips tracking parameters (fbclid, mibextid, utm_*) on open and clipboard copy. |
 
@@ -50,9 +50,8 @@
 | **Hide inbox ads and promos** | Hide Messenger Inbox ads, sponsored units, quick promotion banners, PYMK cards, and suggested community clutter (toggleable in Aqua Settings). |
 | **Hide read receipts** | Prevent Messenger from sending "Seen" read receipts when viewing conversations (toggleable live in Aqua Settings). |
 | **Hide typing indicator** | Prevent Messenger from broadcasting your "Typing..." status to others while composing (toggleable live in Aqua Settings). |
-| **Keep recalled messages** | Keep and restore unsent/recalled Messenger messages (including E2EE chats and messages recalled before opening the thread) with a recalled label when enabled in Aqua Settings. |
-| **Liquid Glass navigation bar** | Transforms Messenger's bottom navigation bar into a floating translucent Liquid Glass capsule with live backdrop blur and adds a matching specular rim to the chat preview card. Supports live toggling in Settings. |
-| **Preview chat on long press** | Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with iPhone-style Peek &amp; Pop blur, haptics, and spring animations. |
+| **Liquid Glass navigation bar** | Replaces Messenger's bottom tab bar with a real-time GPU Liquid Glass floating bar (AGSL refraction, color-adapting edge light, spring capsule, magnifying press droplet). Supports live toggling in Aqua Settings. |
+| **Preview chat on long press** | Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with authentic iPhone Peek &amp; Pop physics, blur, haptics, and a scrollable iOS context menu. |
 
 ---
 

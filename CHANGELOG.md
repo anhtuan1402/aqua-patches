@@ -1,3 +1,9 @@
+## [1.8.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.7.0...v1.8.0) (2026-12-10)
+
+### ✨ New Features
+
+* **Facebook, Messenger:** Port GPU Liquid Glass tab bar engine, fix Facebook scroll auto-hide on obfuscated feed list, move Aqua settings into Settings & privacy, drop keep-recalled patch ([cf5d0be](https://github.com/anhtuan1402/aqua-patches/commit/cf5d0be4e59161e294363470203a100c240d5486))
+
 ## [1.7.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.6.2...v1.7.0) (2026-12-09)
 
 ### ✨ New Features
