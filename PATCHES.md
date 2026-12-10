@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.8.0** (`main`) · **47 patches** across **3 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.9.0** (`main`) · **48 patches** across **3 apps** · back to [README](README.md)
 
 ---
 
@@ -66,7 +66,7 @@
 | **Bypass conversation protection** | Unblock screenshots, screen recording, forwarding, copying and saving media in protected conversations when enabled in Aqua Settings. |
 | **Chat reaction picker** | Allow the enabled chat reaction UI without a matching subscription package. |
 | **Confirm before calling** | Show a confirmation dialog before placing a voice, video, or group call from a chat header to prevent accidental calls, controlled via Aqua Settings. |
-| **Custom Google Maps API key** | Replaces Zalo's Google Maps API key with your own so Maps and live location sharing keep working after the app is re-signed. Create a Maps SDK for Android key in Google Cloud Console and restrict it to package com.zing.zalo with the SHA-1 of the key that signs your patched app (Morphe Manager shows it), or leave the key unrestricted. Does nothing while the key is empty. |
+| **Custom Google Maps API key** | Replaces Zalo's Google Maps API key with your own so Maps and live location sharing keep working after the app is re-signed. Create a Maps SDK for Android key in Google Cloud Console and restrict it to package com.zing.zalo with the SHA-1 of the key that signs your patched app (Morphe Manager shows it), or leave the key unrestricted. Does nothing while the key is empty.<br><sub>Options: Google Maps API key</sub> |
 | **Disable update popups** | Block Zalo's Google Play in-app update prompts, remote update nags, and new-version notifications so patched installs are not nagged to overwrite themselves. |
 | **Drive backup via microG** | Enable Google Drive photo backup and use microG for Drive accounts and authentication. |
 | **Hide Zalo Video ads** | Stop Zalo Video from loading sponsored videos, overlay, comment and outstream ads when enabled in Aqua Settings. |

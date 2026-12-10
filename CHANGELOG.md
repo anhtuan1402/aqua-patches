@@ -1,3 +1,9 @@
+## [1.9.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.8.0...v1.9.0) (2026-12-10)
+
+### ✨ New Features
+
+* **Zalo): Add Custom Google Maps API key patch; fix(Facebook, Messenger:** Hide Liquid Glass dock while a sheet covers the tab bar so bottom sheet taps (e.g. View profile) are not swallowed ([d096a14](https://github.com/anhtuan1402/aqua-patches/commit/d096a1431be3dc71f225e887ec6edb227bbabafb))
+
 ## [1.8.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.7.0...v1.8.0) (2026-12-10)
 
 ### ✨ New Features
