@@ -3,9 +3,11 @@ package app.aqua.patches.messenger
 import app.aqua.patches.shared.Constants.COMPATIBILITY_MESSENGER
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstructions
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.literal
 import app.morphe.patcher.methodCall
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
@@ -13,14 +15,16 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 // MobileConfig boolean flags gating InboxThreadPreviewDialogFragment on long press & prewarm.
-private const val MC_INBOX_PREVIEW_ENABLED = 72344781321159966L // 0x10105320000451e
-private const val MC_INBOX_PREVIEW_E2EE = 72344966004754421L    // 0x101055d000047f5
+private const val MC_INBOX_PREVIEW_ENABLED = 72344781321159966L         // 0x10105320000451e (must be true)
+private const val MC_INBOX_PREVIEW_E2EE = 72344966004754421L            // 0x101055d000047f5 (must be true)
+private const val MC_INBOX_PREVIEW_PREWARM = 2378187790535116065L       // 0x2101053200044521 (must be true)
+private const val MC_INBOX_PREVIEW_COLD_START_BLOCK = 2378187790535378212L // 0x2101053200084524 (must be false)
 
 private const val INBOX_PREVIEW_DIALOG_CLASS =
     "Lcom/facebook/messaging/threadlist/threaditemmenu/preview/InboxThreadPreviewDialogFragment;"
@@ -41,6 +45,15 @@ private object ThreadListPreviewPrewarmFingerprint : Fingerprint(
     filters = listOf(
         literal(MC_INBOX_PREVIEW_ENABLED),
         string("InboxThreadPreviewDialogFragment"),
+    ),
+)
+
+private object ThreadListPreviewEligibilityGateFingerprint : Fingerprint(
+    returnType = "Ljava/lang/Object;",
+    filters = listOf(
+        literal(MC_INBOX_PREVIEW_PREWARM),
+        literal(MC_INBOX_PREVIEW_ENABLED),
+        literal(MC_INBOX_PREVIEW_COLD_START_BLOCK),
     ),
 )
 
@@ -129,18 +142,22 @@ private object InboxPreviewBuildMenuFingerprint : Fingerprint(
 
 private fun hookPreviewGates(method: MutableMethod) {
     val insns = method.implementation!!.instructions.toList()
-    val insertTargets = mutableListOf<Pair<Int, Int>>() // (insertIdx, resultReg)
+    val insertTargets = mutableListOf<Triple<Int, Int, Boolean>>() // (insertIdx, resultReg, isBlockGate)
 
     for (i in insns.indices) {
         val wide = insns[i] as? WideLiteralInstruction ?: continue
-        if (wide.wideLiteral != MC_INBOX_PREVIEW_ENABLED && wide.wideLiteral != MC_INBOX_PREVIEW_E2EE) {
-            continue
+        val isBlockGate = when (wide.wideLiteral) {
+            MC_INBOX_PREVIEW_ENABLED,
+            MC_INBOX_PREVIEW_E2EE,
+            MC_INBOX_PREVIEW_PREWARM -> false
+            MC_INBOX_PREVIEW_COLD_START_BLOCK -> true
+            else -> continue
         }
         // Look ahead up to 3 instructions for move-result after the MobileConfig boolean lookup.
         for (j in (i + 1)..minOf(i + 3, insns.lastIndex)) {
             if (insns[j].opcode == Opcode.MOVE_RESULT) {
                 val resReg = (insns[j] as OneRegisterInstruction).registerA
-                insertTargets += (j + 1) to resReg
+                insertTargets += Triple(j + 1, resReg, isBlockGate)
                 break
             }
         }
@@ -148,15 +165,16 @@ private fun hookPreviewGates(method: MutableMethod) {
 
     check(insertTargets.isNotEmpty()) { "No preview MobileConfig gate move-result found in $method" }
 
-    insertTargets.asReversed().forEach { (insertIdx, reg) ->
+    insertTargets.asReversed().forEach { (insertIdx, reg, isBlockGate) ->
+        val helper = if (isBlockGate) "overridePreviewBlockGate(Z)Z" else "overridePreviewGate(Z)Z"
         val smali = if (reg < 16) {
             """
-                invoke-static {v$reg}, $MESSENGER_CHAT_PREVIEW->overridePreviewGate(Z)Z
+                invoke-static {v$reg}, $MESSENGER_CHAT_PREVIEW->$helper
                 move-result v$reg
             """.trimIndent()
         } else {
             """
-                invoke-static/range {v$reg .. v$reg}, $MESSENGER_CHAT_PREVIEW->overridePreviewGate(Z)Z
+                invoke-static/range {v$reg .. v$reg}, $MESSENGER_CHAT_PREVIEW->$helper
                 move-result v$reg
             """.trimIndent()
         }
@@ -243,7 +261,7 @@ private fun hookPreviewReveal(method: MutableMethod) {
 @Suppress("unused")
 val messengerPreviewChatOnLongPressPatch = patch(
     name = "Preview chat on long press",
-    description = "Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with iPhone-style Peek & Pop blur, haptics, and spring animations.",
+    description = "Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with authentic iPhone Peek & Pop physics, blur, haptics, and a scrollable iOS context menu.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_MESSENGER)
@@ -257,6 +275,9 @@ val messengerPreviewChatOnLongPressPatch = patch(
 
         check(ThreadListPreviewPrewarmFingerprint.matchAll(1..1).size == 1)
         hookPreviewGates(ThreadListPreviewPrewarmFingerprint.method)
+
+        check(ThreadListPreviewEligibilityGateFingerprint.matchAll(1..1).size == 1)
+        hookPreviewGates(ThreadListPreviewEligibilityGateFingerprint.method)
 
         // Allow Message Requests ("tin nhắn chờ"), Spam, Restricted, Disappearing, and AI threads.
         check(PreviewEligibilityCheckFingerprint.matchAll(1..1).size == 1)
@@ -281,36 +302,111 @@ val messengerPreviewChatOnLongPressPatch = patch(
             "invoke-static {p0}, $MESSENGER_CHAT_PREVIEW->onPreviewDismissed(Ljava/lang/Object;)V",
         )
 
-        // Trim the native long-press action menu to a compact iPhone-style set of core actions.
+        // Replace Messenger's Litho menu in A0H with an authentic scrollable iOS Context Menu
+        // (no thread-name header row, crisp hairline dividers between every option, scrollable).
         InboxPreviewBuildMenuFingerprint.matchOrNull()?.let { menuMatch ->
             val buildMenu = menuMatch.method
             val insns = buildMenu.implementation!!.instructions.toList()
-            val iterIdx = insns.indexOfFirst { insn ->
-                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                ref?.definingClass == "Ljava/util/List;" && ref.name == "iterator"
+
+            // 1. Resolve the wrapped-actions List field stored on InboxThreadPreviewDialogFragment (A0U).
+            val wrappedListField = insns.firstNotNullOfOrNull { insn ->
+                if (insn.opcode != Opcode.IPUT_OBJECT) return@firstNotNullOfOrNull null
+                val f = (insn as ReferenceInstruction).reference as? FieldReference ?: return@firstNotNullOfOrNull null
+                if (f.definingClass == INBOX_PREVIEW_DIALOG_CLASS && f.type == "Ljava/util/List;") f.name else null
+            } ?: ""
+
+            // 2. Resolve the menu-item class (LX/G2x;) and the Litho menu component (LX/GRm;).
+            val grmType = insns.firstNotNullOfOrNull { insn ->
+                if (insn.opcode != Opcode.IPUT_OBJECT) return@firstNotNullOfOrNull null
+                val f = (insn as ReferenceInstruction).reference as? FieldReference ?: return@firstNotNullOfOrNull null
+                if (f.type == "Lcom/facebook/mig/scheme/interfaces/MigColorScheme;") f.definingClass else null
             }
-            if (iterIdx > 0) {
-                val listReadIdx = (iterIdx - 1 downTo 0).firstOrNull { idx ->
-                    insns[idx].opcode == Opcode.IGET_OBJECT &&
-                        ((insns[idx] as ReferenceInstruction).reference as FieldReference).let { f ->
-                            f.definingClass == INBOX_PREVIEW_DIALOG_CLASS && f.type == "Ljava/util/List;"
+
+            var itemTitleField = ""
+            var itemSubtitleField = ""
+            var itemTitleResField = ""
+            var itemIconResField = ""
+            var itemActionField = ""
+
+            if (grmType != null) {
+                val grmClass = mutableClassDefBy(grmType)
+                val renderMethod = grmClass.methods.firstOrNull { it.name == "render" && it.implementation != null }
+                val renderInsns = renderMethod?.implementation?.instructions?.toList().orEmpty()
+
+                val itemType = renderInsns.firstNotNullOfOrNull { insn ->
+                    if (insn.opcode != Opcode.CHECK_CAST) return@firstNotNullOfOrNull null
+                    val t = ((insn as ReferenceInstruction).reference as? TypeReference)?.type ?: return@firstNotNullOfOrNull null
+                    if (t.startsWith("LX/")) t else null
+                }
+                if (itemType != null) {
+                    val itemClass = mutableClassDefBy(itemType)
+                    itemActionField = itemClass.instanceFields
+                        .firstOrNull { it.type == "Lkotlin/jvm/functions/Function0;" }?.name ?: ""
+
+                    // Read field access order in render(): first String is title (A06), next Integer is titleRes (A04),
+                    // second distinct String is subtitle (A05), and Integer right before Context.getDrawable is iconRes (A03).
+                    for (i in renderInsns.indices) {
+                        val insn = renderInsns[i]
+                        if (insn.opcode != Opcode.IGET_OBJECT) continue
+                        val f = (insn as ReferenceInstruction).reference as? FieldReference ?: continue
+                        if (f.definingClass != itemType) continue
+                        if (f.type == "Ljava/lang/String;") {
+                            if (itemTitleField.isEmpty()) {
+                                itemTitleField = f.name
+                            } else if (itemSubtitleField.isEmpty() && f.name != itemTitleField) {
+                                itemSubtitleField = f.name
+                            }
+                        } else if (f.type == "Ljava/lang/Integer;") {
+                            val callsGetDrawable = (i + 1..minOf(renderInsns.lastIndex, i + 5)).any { j ->
+                                val ref = (renderInsns[j] as? ReferenceInstruction)?.reference as? MethodReference
+                                ref?.definingClass == "Landroid/content/Context;" && ref.name == "getDrawable"
+                            }
+                            if (callsGetDrawable) {
+                                itemIconResField = f.name
+                            } else if (itemTitleResField.isEmpty() && itemTitleField.isNotEmpty()) {
+                                itemTitleResField = f.name
+                            }
                         }
-                }
-                if (listReadIdx != null) {
-                    val reg = (insns[listReadIdx] as TwoRegisterInstruction).registerA
-                    val invoke = if (reg < 16) {
-                        "invoke-static {v$reg}, $MESSENGER_CHAT_PREVIEW->trimActionMenuItems(Ljava/util/List;)Ljava/util/List;"
-                    } else {
-                        "invoke-static/range {v$reg .. v$reg}, $MESSENGER_CHAT_PREVIEW->trimActionMenuItems(Ljava/util/List;)Ljava/util/List;"
                     }
-                    buildMenu.addInstructions(
-                        listReadIdx + 1,
-                        """
-                            $invoke
-                            move-result-object v$reg
-                        """.trimIndent(),
-                    )
                 }
+            }
+
+            // Bake resolved menu-item field names into MessengerChatPreview.
+            val extClass = mutableClassDefBy(MESSENGER_CHAT_PREVIEW)
+            fun bake(methodName: String, value: String) {
+                val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
+                extClass.methods.single { it.name == methodName }.replaceInstructions(
+                    0,
+                    """
+                        const-string v0, "$escaped"
+                        return-object v0
+                    """.trimIndent(),
+                )
+            }
+            bake("menuListFieldName", wrappedListField)
+            bake("itemTitleFieldName", itemTitleField)
+            bake("itemSubtitleFieldName", itemSubtitleField)
+            bake("itemTitleResFieldName", itemTitleResField)
+            bake("itemIconResFieldName", itemIconResField)
+            bake("itemActionFieldName", itemActionField)
+
+            // Hook right before the return-void after A0R/A0S are attached to p1 (LX/YrR).
+            val lastStoreViewIdx = insns.indexOfLast { insn ->
+                insn.opcode == Opcode.IPUT_OBJECT &&
+                    ((insn as ReferenceInstruction).reference as? FieldReference)?.let { f ->
+                        f.definingClass == INBOX_PREVIEW_DIALOG_CLASS && f.type == "Landroid/view/View;"
+                    } == true
+            }
+            val hookIdx = if (lastStoreViewIdx >= 0) {
+                (lastStoreViewIdx + 1 until insns.size).firstOrNull { insns[it].opcode == Opcode.RETURN_VOID }
+            } else {
+                null
+            }
+            if (hookIdx != null) {
+                buildMenu.addInstructions(
+                    hookIdx,
+                    "invoke-static/range {p0 .. p1}, $MESSENGER_CHAT_PREVIEW->installIosContextMenu(Ljava/lang/Object;Landroid/view/View;)V",
+                )
             }
         }
     }

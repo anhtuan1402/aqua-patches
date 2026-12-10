@@ -29,6 +29,7 @@ public final class FacebookPrefs {
     public static final String ALLOW_SCREENSHOTS = "allow_screenshots";
     public static final String COPY_EVERYTHING = "copy_everything";
     public static final String LIQUID_GLASS_NAV = "liquid_glass_nav";
+    public static final String BOTTOM_NAV_BAR = "bottom_nav_bar";
     public static final String CHECK_PATCH_UPDATES = "check_patch_updates";
     public static final String LAST_UPDATE_CHECK_TS = "last_update_check_ts";
     public static final String IGNORED_UPDATE_VERSION = "ignored_update_version";
@@ -52,6 +53,7 @@ public final class FacebookPrefs {
     public static final boolean DEFAULT_ALLOW_SCREENSHOTS = true;
     public static final boolean DEFAULT_COPY_EVERYTHING = true;
     public static final boolean DEFAULT_LIQUID_GLASS_NAV = true;
+    public static final boolean DEFAULT_BOTTOM_NAV_BAR = true;
     public static final boolean DEFAULT_CHECK_PATCH_UPDATES = true;
 
     private FacebookPrefs() { }

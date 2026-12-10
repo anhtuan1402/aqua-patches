@@ -105,8 +105,66 @@ public final class FacebookEnv {
     }
 
     public static boolean isDarkMode(Context context) {
+        return isDarkMode(context, null);
+    }
+
+    public static boolean isDarkMode(Context context, android.view.View reference) {
         if (context == null) return false;
         int mode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        return mode == Configuration.UI_MODE_NIGHT_YES;
+        if (mode == Configuration.UI_MODE_NIGHT_YES) return true;
+
+        // Inspect in-app dark theme background on the reference view / window / theme.
+        try {
+            if (reference != null) {
+                Boolean refDark = inspectViewLuminance(reference);
+                if (refDark != null) return refDark;
+            }
+            Activity act = activityOf(context);
+            if (act != null && act.getWindow() != null) {
+                Boolean decorDark = inspectBackgroundLuminance(act.getWindow().getDecorView().getBackground());
+                if (decorDark != null) return decorDark;
+            }
+            android.util.TypedValue tv = new android.util.TypedValue();
+            if (context.getTheme() != null
+                && context.getTheme().resolveAttribute(android.R.attr.colorBackground, tv, true)
+                && tv.type >= android.util.TypedValue.TYPE_FIRST_COLOR_INT
+                && tv.type <= android.util.TypedValue.TYPE_LAST_COLOR_INT) {
+                return colorLuminance(tv.data) < 128;
+            }
+        } catch (Throwable ignored) {
+            // Fall back to system configuration.
+        }
+        return false;
+    }
+
+    private static Boolean inspectViewLuminance(android.view.View view) {
+        android.view.View cur = view;
+        for (int depth = 0; depth < 6 && cur != null; depth++) {
+            Boolean bg = inspectBackgroundLuminance(cur.getBackground());
+            if (bg != null) return bg;
+            if (cur.getParent() instanceof android.view.View) {
+                cur = (android.view.View) cur.getParent();
+            } else {
+                break;
+            }
+        }
+        return null;
+    }
+
+    private static Boolean inspectBackgroundLuminance(android.graphics.drawable.Drawable bg) {
+        if (bg instanceof android.graphics.drawable.ColorDrawable) {
+            int color = ((android.graphics.drawable.ColorDrawable) bg).getColor();
+            if (((color >>> 24) & 0xFF) >= 180) {
+                return colorLuminance(color) < 128;
+            }
+        }
+        return null;
+    }
+
+    private static int colorLuminance(int color) {
+        int r = (color >> 16) & 0xFF;
+        int g = (color >> 8) & 0xFF;
+        int b = color & 0xFF;
+        return (r * 299 + g * 587 + b * 114) / 1000;
     }
 }

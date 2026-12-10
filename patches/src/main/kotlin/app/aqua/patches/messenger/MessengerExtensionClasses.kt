@@ -10,7 +10,6 @@ internal const val MESSENGER_SCREENSHOTS = "$EXTENSION/privacy/MessengerScreensh
 internal const val MESSENGER_CLEAN_UI = "$EXTENSION/ui/MessengerCleanUi;"
 internal const val MESSENGER_LIQUID_GLASS = "$EXTENSION/ui/MessengerLiquidGlassNavBar;"
 internal const val MESSENGER_CHAT_PREVIEW = "$EXTENSION/chat/MessengerChatPreview;"
-internal const val MESSENGER_RECALLED_MESSAGES = "$EXTENSION/chat/MessengerRecalledMessages;"
 internal const val MESSENGER_CALL_CONFIRM = "$EXTENSION/chat/MessengerCallConfirm;"
 internal const val MESSENGER_EXTERNAL_BROWSER = "$EXTENSION/browser/MessengerExternalBrowser;"
 internal const val MESSENGER_UPDATE_CHECKER = "$EXTENSION/update/MessengerPatchUpdateChecker;"

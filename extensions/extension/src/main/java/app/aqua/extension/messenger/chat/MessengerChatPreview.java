@@ -1,29 +1,46 @@
 package app.aqua.extension.messenger.chat;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.content.Context;
-import android.content.ContextWrapper;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Outline;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -35,24 +52,39 @@ import app.aqua.extension.messenger.shared.MessengerUi;
 
 /**
  * Controls Messenger long-press chat preview unlocking (including E2EE and Message Requests),
- * bigger preview dimensions, and authentic iPhone-style Peek & Pop UX:
- * - Live blurred backdrop with tactile haptic feedback
- * - Pronounced spring zoom-in on Peek and smooth zoom-out shrink on dismiss
- * - Read-only vertical scrolling inside the preview card (while quick tap still Pops into chat)
- * - Compact 4-item native Messenger action menu (preserves Messenger's native styling untouched)
+ * refined iPhone proportions, authentic iOS Peek &amp; Pop spring/gesture physics, live GPU
+ * backdrop blur, and a scrollable iOS UIContextMenu with hairline dividers and no thread-name row.
  */
 @SuppressWarnings("unused")
 public final class MessengerChatPreview {
     private static final String TAG = "AquaMsgPreview";
+    private static final String TAP_OVERLAY_TAG = "InboxThreadPreviewDialogFragment.preview_tap";
     private static final int BLUR_OVERLAY_TAG = 0x7E5A7301;
-    private static final int SCROLL_HOOK_TAG = 0x7E5A7303;
-    private static final int DISMISS_HOOK_TAG = 0x7E5A7304;
-    private static final int MAX_IOS_MENU_ITEMS = 4;
+    private static final int IOS_SETUP_TAG = 0x7E5A7310;
+    private static final int IOS_MENU_BUILT_TAG = 0x7E5A7311;
+    private static final float MAX_BLUR_RADIUS_DP = 14f;
+
+    /** Physically modeled iOS CASpringAnimation curves (mass=1, stiffness~320, damping~23). */
+    private static final Interpolator IOS_SPRING_CARD = new SpringInterpolator(0.76f, 16.5f);
+    private static final Interpolator IOS_SPRING_MENU = new SpringInterpolator(0.80f, 17.5f);
+    private static final Interpolator IOS_SPRING_SNAP = new SpringInterpolator(0.74f, 18.0f);
+    private static final Interpolator IOS_DISMISS_EASE = new PathInterpolator(0.32f, 0.0f, 0.67f, 0.0f);
+    private static final Interpolator DECEL = new DecelerateInterpolator(2.0f);
 
     private static final WeakHashMap<Object, WeakReference<View>> ROOT_VIEWS = new WeakHashMap<>();
-    private static final WeakHashMap<Object, WeakReference<View>> BLURRED_TARGETS = new WeakHashMap<>();
+    private static WeakReference<View> activeBlurTarget = new WeakReference<>(null);
+    private static ValueAnimator activeBlurAnimator;
+    private static float currentBlurRadiusPx;
 
     private MessengerChatPreview() { }
+
+    // --- Baked field names (replaced at patch time by MessengerPreviewChatOnLongPressPatch) ---
+    private static String menuListFieldName() { return ""; }
+    private static String itemTitleFieldName() { return ""; }
+    private static String itemSubtitleFieldName() { return ""; }
+    private static String itemTitleResFieldName() { return ""; }
+    private static String itemIconResFieldName() { return ""; }
+    private static String itemActionFieldName() { return ""; }
 
     public static boolean previewOnLongPressEnabled() {
         return MessengerPrefs.bool(
@@ -71,6 +103,12 @@ public final class MessengerChatPreview {
     /** Forces MobileConfig chat-preview gates on when the feature is enabled. */
     public static boolean overridePreviewGate(boolean original) {
         if (previewOnLongPressEnabled()) return true;
+        return original;
+    }
+
+    /** Forces MobileConfig cold-start block gates off when the feature is enabled. */
+    public static boolean overridePreviewBlockGate(boolean original) {
+        if (previewOnLongPressEnabled()) return false;
         return original;
     }
 
@@ -98,98 +136,49 @@ public final class MessengerChatPreview {
         return reason;
     }
 
-    /**
-     * Trims Messenger's long-press action list down to a compact iPhone-style set of up to 4
-     * essential actions (Unread/Read, Mute, Accept/Restrict/Archive, Delete) while letting
-     * Messenger render the menu 100% natively.
-     */
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    public static List trimActionMenuItems(List original) {
-        if (original == null || original.size() <= MAX_IOS_MENU_ITEMS || !previewOnLongPressEnabled()) {
-            return original;
-        }
-        try {
-            Object markUnreadItem = null;
-            Object muteItem = null;
-            Object acceptItem = null;
-            Object archiveOrRestrictItem = null;
-            Object deleteItem = null;
-            List<Object> others = new ArrayList<>();
-
-            for (Object item : original) {
-                if (item == null) continue;
-                String label = extractItemLabel(item).toLowerCase(Locale.ROOT);
-                if (deleteItem == null && matchesAny(label, "delete", "xóa", "xoá", "remove")) {
-                    deleteItem = item;
-                } else if (markUnreadItem == null && matchesAny(label, "unread", "mark as read", "chưa đọc", "đã đọc")) {
-                    markUnreadItem = item;
-                } else if (muteItem == null && matchesAny(label, "mute", "unmute", "tắt thông báo", "bật thông báo", "tắt tiếng")) {
-                    muteItem = item;
-                } else if (acceptItem == null && matchesAny(label, "accept", "chấp nhận")) {
-                    acceptItem = item;
-                } else if (archiveOrRestrictItem == null && matchesAny(label, "restrict", "archive", "ignore", "hạn chế", "lưu trữ", "bỏ qua")) {
-                    archiveOrRestrictItem = item;
-                } else {
-                    others.add(item);
-                }
-            }
-
-            List<Object> compact = new ArrayList<>(MAX_IOS_MENU_ITEMS);
-            if (acceptItem != null) compact.add(acceptItem);
-            if (markUnreadItem != null && compact.size() < MAX_IOS_MENU_ITEMS) compact.add(markUnreadItem);
-            if (muteItem != null && compact.size() < MAX_IOS_MENU_ITEMS) compact.add(muteItem);
-            if (archiveOrRestrictItem != null && compact.size() < MAX_IOS_MENU_ITEMS - (deleteItem != null ? 1 : 0)) {
-                compact.add(archiveOrRestrictItem);
-            }
-            for (Object extra : others) {
-                if (compact.size() >= MAX_IOS_MENU_ITEMS - (deleteItem != null ? 1 : 0)) break;
-                compact.add(extra);
-            }
-            if (deleteItem != null && compact.size() < MAX_IOS_MENU_ITEMS) {
-                compact.add(deleteItem);
-            }
-            return compact.isEmpty() ? original : compact;
-        } catch (Throwable ignored) {
-            return original;
-        }
-    }
-
-    /** Expands InboxThreadPreviewDialogFragment width when Bigger Chat Preview is enabled. */
+    /** Balanced iPhone Peek card width (slightly more compact for cleaner floating proportions). */
     public static int adjustWidth(Context context, int originalWidth) {
         if (context == null) return originalWidth;
         try {
             DisplayMetrics dm = context.getResources().getDisplayMetrics();
             if (biggerPreviewEnabled()) {
-                int sideMarginPx = Math.round(20f * dm.density);
-                int target = dm.widthPixels - sideMarginPx;
-                return Math.max(originalWidth, target);
+                int sideMarginsTotal = Math.round(44f * dm.density); // 22dp each side
+                int target = dm.widthPixels - sideMarginsTotal;
+                return Math.max(Math.round(dm.widthPixels * 0.80f), target);
             }
-            int iosTarget = Math.round(dm.widthPixels * 0.92f);
-            return Math.max(originalWidth, iosTarget);
+            if (previewOnLongPressEnabled()) {
+                return Math.round(dm.widthPixels * 0.85f);
+            }
+            return originalWidth;
         } catch (Throwable ignored) {
             return originalWidth;
         }
     }
 
-    /** Expands InboxThreadPreviewDialogFragment message viewport height. */
+    /** Compact iPhone Peek preview height leaving ample room for the scrollable context menu. */
     public static int adjustPreviewHeight(Context context, int originalHeight) {
         if (context == null) return originalHeight;
         try {
             DisplayMetrics dm = context.getResources().getDisplayMetrics();
-            float ratio = biggerPreviewEnabled() ? 0.62f : 0.54f;
-            int target = Math.round(dm.heightPixels * ratio);
-            return Math.max(originalHeight, target);
+            if (biggerPreviewEnabled()) {
+                return Math.round(dm.heightPixels * 0.49f);
+            }
+            if (previewOnLongPressEnabled()) {
+                return Math.round(dm.heightPixels * 0.43f);
+            }
+            return originalHeight;
         } catch (Throwable ignored) {
             return originalHeight;
         }
     }
 
-    /** Expands InboxThreadPreviewDialogFragment max container height so action menu still fits. */
+    /** Max container height so preview card + scrollable context menu fit comfortably on screen. */
     public static int adjustMaxHeight(Context context, int originalMaxHeight) {
-        if (!biggerPreviewEnabled() || context == null) return originalMaxHeight;
+        if (context == null) return originalMaxHeight;
         try {
+            if (!biggerPreviewEnabled() && !previewOnLongPressEnabled()) return originalMaxHeight;
             DisplayMetrics dm = context.getResources().getDisplayMetrics();
-            int target = Math.round(dm.heightPixels * 0.94f);
+            int target = Math.round(dm.heightPixels * 0.90f);
             return Math.max(originalMaxHeight, target);
         } catch (Throwable ignored) {
             return originalMaxHeight;
@@ -198,8 +187,7 @@ public final class MessengerChatPreview {
 
     /**
      * Called right before InboxThreadPreviewDialogFragment.onCreateView returns its root view.
-     * Prepares iPhone Peek card geometry, enables read-only inner chat scrolling, attaches smooth
-     * zoom-out dismiss on scrim tap, and keeps Messenger's native action menu look intact.
+     * Prepares the preview card silhouette and initial pre-spring hidden transform.
      */
     public static void onPreviewViewCreated(Object fragment, View rootView) {
         if (fragment == null || !(rootView instanceof ViewGroup)) return;
@@ -207,13 +195,12 @@ public final class MessengerChatPreview {
             ROOT_VIEWS.put(fragment, new WeakReference<>(rootView));
             ViewGroup root = (ViewGroup) rootView;
             Context ctx = root.getContext();
-            boolean dark = MessengerEnv.isDarkMode(ctx);
+            boolean dark = MessengerEnv.isDarkMode(ctx, root);
 
-            if (root.getChildCount() >= 1) {
-                View scrim = root.getChildAt(0);
-                if (scrim != null) {
-                    scrim.setBackgroundColor(dark ? 0x6B000000 : 0x42000000);
-                }
+            View scrim = root.getChildCount() >= 1 ? root.getChildAt(0) : null;
+            if (scrim != null) {
+                scrim.setBackgroundColor(dark ? 0xFF060910 : 0xFF0A1220);
+                scrim.setAlpha(0f);
             }
 
             ViewGroup container = findPreviewContainer(root);
@@ -224,40 +211,62 @@ public final class MessengerChatPreview {
                 if (container.getChildCount() >= 1) {
                     View previewCard = container.getChildAt(0);
                     stylePreviewCard(previewCard, ctx, dark);
-                    enablePreviewScrolling(previewCard);
-                    // Start shrunk & hidden so there is zero full-size flash before spring zoom-in.
-                    previewCard.setScaleX(0.68f);
-                    previewCard.setScaleY(0.68f);
+                    previewCard.setScaleX(0.72f);
+                    previewCard.setScaleY(0.72f);
                     previewCard.setAlpha(0f);
                 }
-                if (container.getChildCount() >= 2) {
-                    adjustActionMenuSpacing(container.getChildAt(1), ctx);
-                }
-
-                // Messenger builds and attaches the native action menu lazily in A0H.
-                container.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
-                    @Override
-                    public void onChildViewAdded(View parent, View child) {
-                        if (child != null && parent instanceof ViewGroup
-                            && ((ViewGroup) parent).indexOfChild(child) >= 1) {
-                            adjustActionMenuSpacing(child, ctx);
-                        }
-                    }
-
-                    @Override
-                    public void onChildViewRemoved(View parent, View child) { }
-                });
             }
-
-            attachSmoothZoomOutOnScrimTap(fragment, root, container, ctx);
         } catch (Throwable failure) {
             Log.w(TAG, "Unable to prepare iPhone preview views", failure);
         }
     }
 
     /**
+     * Hooked at the end of InboxThreadPreviewDialogFragment.A0H after Messenger attaches its
+     * Litho action menu to containerView (LX/YrR). Replaces the Litho menu with an authentic
+     * scrollable iOS UIContextMenu: no thread-name header row, crisp hairline dividers between
+     * every option, thicker section separator before destructive items, and right-aligned icons.
+     */
+    public static void installIosContextMenu(Object fragment, View containerView) {
+        if (fragment == null || !(containerView instanceof ViewGroup) || !previewOnLongPressEnabled()) {
+            return;
+        }
+        try {
+            ViewGroup container = (ViewGroup) containerView;
+            if (container.getChildCount() < 2) return;
+            View menuChild = container.getChildAt(1);
+            if (!(menuChild instanceof ViewGroup)) return;
+            ViewGroup menuHost = (ViewGroup) menuChild;
+
+            String listFieldName = menuListFieldName();
+            if (listFieldName == null || listFieldName.isEmpty()) return;
+
+            Object rawList = readField(fragment, listFieldName);
+            if (!(rawList instanceof List<?>)) return;
+
+            Context ctx = container.getContext();
+            List<MenuAction> actions = extractMenuActions(ctx, (List<?>) rawList);
+            if (actions.isEmpty()) return;
+
+            boolean dark = MessengerEnv.isDarkMode(ctx, container);
+            buildIosContextMenuView(ctx, menuHost, actions, dark);
+            menuHost.setTag(IOS_MENU_BUILT_TAG, Boolean.TRUE);
+
+            // If preview card is already revealed (menu finished loading asynchronously), animate in now.
+            View previewCard = container.getChildAt(0);
+            if (previewCard != null && previewCard.getAlpha() > 0.5f) {
+                animateActionMenuIn(ctx, menuHost, 0L);
+            }
+        } catch (Throwable failure) {
+            Log.w(TAG, "Unable to install iOS context menu", failure);
+        }
+    }
+
+    /**
      * Called when InboxThreadPreviewDialogFragment reveals the preview (A0J).
-     * Runs authentic iPhone Peek & Pop spring zoom-in, live backdrop blur, and haptic feedback.
+     * Runs authentic iPhone Peek &amp; Pop spring zoom-in, live GPU backdrop blur, haptic feedback,
+     * and installs interactive Peek &amp; Pop touch physics (press-compress, pull-down shrink to
+     * dismiss, push-up or tap Pop expand into full chat).
      */
     public static void onPreviewReveal(Object fragment) {
         if (fragment == null) return;
@@ -267,12 +276,9 @@ public final class MessengerChatPreview {
             if (!(rootView instanceof ViewGroup)) return;
             ViewGroup root = (ViewGroup) rootView;
             Context ctx = root.getContext();
-            boolean dark = MessengerEnv.isDarkMode(ctx);
+            boolean dark = MessengerEnv.isDarkMode(ctx, root);
 
-            // 1. Live backdrop blur on host Activity window.
-            applyBackdropBlur(fragment, root, ctx, dark);
-
-            // 2. Tactile iOS peek haptic feedback.
+            // 1. Tactile iOS Peek haptic feedback.
             try {
                 root.performHapticFeedback(
                     HapticFeedbackConstants.LONG_PRESS,
@@ -285,69 +291,52 @@ public final class MessengerChatPreview {
 
             View previewCard = container.getChildCount() >= 1 ? container.getChildAt(0) : null;
             View actionMenu = container.getChildCount() >= 2 ? container.getChildAt(1) : null;
+            View scrim = findScrimView(root, container);
 
-            // 3. Pronounced iPhone spring zoom-in on the preview card (0.68x -> 1.0x with gentle overshoot).
+            // 2. Live animated GPU backdrop blur (API 31+) or blurred snapshot fallback (API <31).
+            float maxBlurPx = Math.max(12f, MAX_BLUR_RADIUS_DP * ctx.getResources().getDisplayMetrics().density);
+            float targetScrimAlpha = dark ? 0.50f : 0.30f;
+            View blurTarget = resolveUnderlyingActivityDecor(ctx, root);
+            if (blurTarget != null) {
+                animateActivityBlur(blurTarget, 0f, maxBlurPx, 240L);
+            } else {
+                applyLegacyBackdropBlur(root, ctx);
+            }
+
+            if (scrim != null) {
+                scrim.setBackgroundColor(dark ? 0xFF060910 : 0xFF0A1220);
+                scrim.animate().cancel();
+                scrim.animate()
+                    .alpha(targetScrimAlpha)
+                    .setDuration(230L)
+                    .setInterpolator(DECEL)
+                    .start();
+            }
+
+            // 3. Underdamped iOS spring zoom-in ("to nhỏ") for preview card and context menu.
             if (previewCard != null) {
                 stylePreviewCard(previewCard, ctx, dark);
-                enablePreviewScrolling(previewCard);
-                previewCard.post(() -> {
-                    int w = previewCard.getWidth();
-                    int h = previewCard.getHeight();
-                    if (w > 0 && h > 0) {
-                        previewCard.setPivotX(w * 0.5f);
-                        previewCard.setPivotY(h * 0.5f);
-                    }
-                    previewCard.animate().cancel();
-                    previewCard.setScaleX(0.68f);
-                    previewCard.setScaleY(0.68f);
-                    previewCard.setTranslationY(MessengerUi.dp(ctx, 28));
-                    previewCard.setAlpha(0.01f);
-                    previewCard.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .translationY(0f)
-                        .alpha(1f)
-                        .setDuration(330L)
-                        .setInterpolator(new OvershootInterpolator(1.15f))
-                        .start();
-                });
+                animatePreviewCardIn(ctx, previewCard);
             }
-
-            // 4. Staggered spring zoom-in on Messenger's native action menu (0.78x -> 1.0x).
             if (actionMenu != null) {
-                adjustActionMenuSpacing(actionMenu, ctx);
-                actionMenu.post(() -> {
-                    int mw = actionMenu.getWidth();
-                    if (mw > 0) {
-                        actionMenu.setPivotX(mw * 0.5f);
-                        actionMenu.setPivotY(0f);
-                    }
-                    actionMenu.animate().cancel();
-                    actionMenu.setScaleX(0.78f);
-                    actionMenu.setScaleY(0.78f);
-                    actionMenu.setTranslationY(-MessengerUi.dp(ctx, 14));
-                    actionMenu.setAlpha(0f);
-                    actionMenu.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .translationY(0f)
-                        .alpha(1f)
-                        .setStartDelay(65L)
-                        .setDuration(260L)
-                        .setInterpolator(new OvershootInterpolator(0.95f))
-                        .start();
-                });
+                if (!Boolean.TRUE.equals(actionMenu.getTag(IOS_MENU_BUILT_TAG))) {
+                    styleFallbackActionMenu(ctx, actionMenu, dark);
+                }
+                animateActionMenuIn(ctx, actionMenu, 55L);
             }
 
-            if (root.getChildCount() >= 1) {
-                View scrim = root.getChildAt(0);
-                if (scrim != null && scrim.getTag(BLUR_OVERLAY_TAG) == null) {
-                    scrim.animate()
-                        .alpha(1f)
-                        .setDuration(220L)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .start();
-                }
+            // 4. Interactive iOS Peek & Pop touch physics (press-compress, pull-down shrink, push-up Pop).
+            if (previewCard != null) {
+                installInteractivePhysics(
+                    ctx,
+                    root,
+                    scrim,
+                    container,
+                    previewCard,
+                    blurTarget,
+                    maxBlurPx,
+                    targetScrimAlpha
+                );
             }
         } catch (Throwable failure) {
             Log.w(TAG, "Unable to run iPhone Peek & Pop reveal", failure);
@@ -356,249 +345,691 @@ public final class MessengerChatPreview {
 
     /**
      * Called from InboxThreadPreviewDialogFragment.onDismiss and onDestroyView.
-     * Always clears any backdrop RenderEffect blur so the underlying Inbox is never left blurred.
+     * Guarantees the underlying Inbox window never remains blurred.
      */
     public static void onPreviewDismissed(Object fragment) {
         if (fragment == null) return;
         try {
-            clearBlur(fragment);
+            clearActivityBlurImmediate();
             ROOT_VIEWS.remove(fragment);
         } catch (Throwable ignored) { }
     }
 
-    private static void clearBlur(Object fragment) {
-        WeakReference<View> targetRef = BLURRED_TARGETS.remove(fragment);
-        if (targetRef != null) {
-            View target = targetRef.get();
-            if (target != null && Build.VERSION.SDK_INT >= 31) {
-                target.setRenderEffect(null);
+    // --- Scrollable iOS UIContextMenu builder ---
+
+    private static List<MenuAction> extractMenuActions(Context ctx, List<?> rawList) {
+        List<MenuAction> actions = new ArrayList<>();
+        String titleField = itemTitleFieldName();
+        String subtitleField = itemSubtitleFieldName();
+        String titleResField = itemTitleResFieldName();
+        String iconResField = itemIconResFieldName();
+        String actionField = itemActionFieldName();
+
+        for (Object item : rawList) {
+            if (item == null) continue;
+            Object actionObj = (actionField != null && !actionField.isEmpty())
+                ? readField(item, actionField)
+                : null;
+            if (actionObj == null) continue; // Skip any non-action header entry.
+
+            String title = asNonEmptyString(titleField != null && !titleField.isEmpty()
+                ? readField(item, titleField)
+                : null);
+            if (title == null && titleResField != null && !titleResField.isEmpty()) {
+                Object resObj = readField(item, titleResField);
+                if (resObj instanceof Integer && (Integer) resObj != 0) {
+                    try {
+                        title = asNonEmptyString(ctx.getString((Integer) resObj));
+                    } catch (Throwable ignored) { }
+                }
             }
+            if (title == null) continue;
+
+            String subtitle = asNonEmptyString(subtitleField != null && !subtitleField.isEmpty()
+                ? readField(item, subtitleField)
+                : null);
+
+            int iconRes = 0;
+            if (iconResField != null && !iconResField.isEmpty()) {
+                Object resObj = readField(item, iconResField);
+                if (resObj instanceof Integer) {
+                    iconRes = (Integer) resObj;
+                }
+            }
+
+            boolean destructive = isDestructiveLabel(title);
+            actions.add(new MenuAction(title, subtitle, iconRes, actionObj, destructive));
         }
+        return actions;
     }
 
-    /**
-     * Enables smooth vertical scrolling of the real chat message list inside the preview card
-     * while preserving quick tap-to-open ("Pop") and preventing accidental taps on message items.
-     */
-    private static void enablePreviewScrolling(View previewCard) {
-        if (!(previewCard instanceof ViewGroup)) return;
-        ViewGroup cardGroup = (ViewGroup) previewCard;
-        if (cardGroup.getChildCount() < 2) return;
+    private static void buildIosContextMenuView(
+        Context ctx,
+        ViewGroup menuHost,
+        List<MenuAction> actions,
+        boolean dark
+    ) {
+        menuHost.removeAllViews();
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
 
-        final View contentHost = cardGroup.getChildAt(0);
-        View overlayCandidate = null;
-        for (int i = cardGroup.getChildCount() - 1; i >= 1; i--) {
-            View child = cardGroup.getChildAt(i);
-            if (child != null && !(child instanceof ViewGroup)) {
-                overlayCandidate = child;
-                break;
-            }
+        // Compact iOS Context Menu width aligned cleanly under the preview card.
+        int menuWidth = Math.min(MessengerUi.dp(ctx, 276), Math.round(dm.widthPixels * 0.74f));
+        ViewGroup.LayoutParams rawLp = menuHost.getLayoutParams();
+        LinearLayout.LayoutParams hostLp;
+        if (rawLp instanceof LinearLayout.LayoutParams) {
+            hostLp = (LinearLayout.LayoutParams) rawLp;
+        } else {
+            hostLp = new LinearLayout.LayoutParams(menuWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-        if (overlayCandidate == null || Boolean.TRUE.equals(overlayCandidate.getTag(SCROLL_HOOK_TAG))) {
-            return;
-        }
+        hostLp.width = menuWidth;
+        hostLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        hostLp.topMargin = MessengerUi.dp(ctx, 10);
+        hostLp.gravity = Gravity.START;
+        menuHost.setLayoutParams(hostLp);
 
-        final View overlay = overlayCandidate;
-        overlay.setTag(SCROLL_HOOK_TAG, Boolean.TRUE);
-        final int touchSlop = ViewConfiguration.get(overlay.getContext()).getScaledTouchSlop();
-
-        overlay.setOnTouchListener(new View.OnTouchListener() {
-            private float downX;
-            private float downY;
-            private boolean dragging;
-            private View scrollTarget;
-            private final int[] overlayLoc = new int[2];
-            private final int[] targetLoc = new int[2];
-
+        final float cornerRadius = MessengerUi.dp(ctx, 15);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(cornerRadius);
+        bg.setColor(dark ? 0xEE22242A : 0xF5FCFDFF);
+        bg.setStroke(
+            Math.max(1, MessengerUi.dp(ctx, 0.6f)),
+            dark ? 0x26FFFFFF : 0x16000000
+        );
+        menuHost.setBackground(bg);
+        menuHost.setOutlineProvider(new ViewOutlineProvider() {
             @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                int action = event.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    downX = event.getX();
-                    downY = event.getY();
-                    dragging = false;
-                    scrollTarget = findScrollableChild(contentHost);
-                    if (scrollTarget != null) {
-                        forwardToTarget(overlay, scrollTarget, event, overlayLoc, targetLoc);
-                    }
-                    return true;
+            public void getOutline(View view, Outline outline) {
+                int w = view.getWidth();
+                int h = view.getHeight();
+                if (w > 0 && h > 0) {
+                    outline.setRoundRect(0, 0, w, h, cornerRadius);
                 }
-
-                if (action == MotionEvent.ACTION_MOVE) {
-                    float dx = Math.abs(event.getX() - downX);
-                    float dy = Math.abs(event.getY() - downY);
-                    if (!dragging && dy > touchSlop && dy >= dx * 0.7f) {
-                        dragging = true;
-                        if (scrollTarget == null) {
-                            scrollTarget = findScrollableChild(contentHost);
-                        }
-                    }
-                    if (scrollTarget != null) {
-                        forwardToTarget(overlay, scrollTarget, event, overlayLoc, targetLoc);
-                    }
-                    return true;
-                }
-
-                if (action == MotionEvent.ACTION_UP) {
-                    if (dragging) {
-                        if (scrollTarget != null) {
-                            forwardToTarget(overlay, scrollTarget, event, overlayLoc, targetLoc);
-                        }
-                        dragging = false;
-                        scrollTarget = null;
-                        return true;
-                    }
-                    // Quick tap without scrolling -> cancel scroll target and Pop into full chat.
-                    if (scrollTarget != null) {
-                        MotionEvent cancel = MotionEvent.obtain(event);
-                        cancel.setAction(MotionEvent.ACTION_CANCEL);
-                        forwardToTarget(overlay, scrollTarget, cancel, overlayLoc, targetLoc);
-                        cancel.recycle();
-                        scrollTarget = null;
-                    }
-                    overlay.performClick();
-                    return true;
-                }
-
-                if (action == MotionEvent.ACTION_CANCEL) {
-                    if (scrollTarget != null) {
-                        forwardToTarget(overlay, scrollTarget, event, overlayLoc, targetLoc);
-                    }
-                    dragging = false;
-                    scrollTarget = null;
-                    return true;
-                }
-                return false;
             }
         });
+        menuHost.setClipToOutline(true);
+        menuHost.setElevation(MessengerUi.dp(ctx, 18));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            menuHost.setOutlineAmbientShadowColor(dark ? 0xA6000000 : 0x24001A38);
+            menuHost.setOutlineSpotShadowColor(dark ? 0xCC000000 : 0x3A001A38);
+        }
+
+        int maxScrollHeight = Math.min(
+            Math.round(dm.heightPixels * 0.34f),
+            MessengerUi.dp(ctx, 296)
+        );
+        MaxHeightScrollView scrollView = new MaxHeightScrollView(ctx, maxScrollHeight);
+        scrollView.setVerticalScrollBarEnabled(true);
+        scrollView.setScrollbarFadingEnabled(true);
+        scrollView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scrollView.setFillViewport(false);
+
+        LinearLayout listLayout = new LinearLayout(ctx);
+        listLayout.setOrientation(LinearLayout.VERTICAL);
+
+        int hairlineColor = dark ? 0x28FFFFFF : 0x1B000000;
+        int sectionSepColor = dark ? 0x45000000 : 0x12000000;
+        int hairlinePx = Math.max(1, Math.round(0.6f * dm.density));
+        int sectionSepPx = MessengerUi.dp(ctx, 6);
+        int textPrimary = dark ? 0xFFF5F7FA : 0xFF111418;
+        int textSecondary = dark ? 0x99EBEBF5 : 0x993C3C43;
+        int destructiveColor = dark ? 0xFFFF453A : 0xFFFF3B30;
+        int rippleColor = dark ? 0x22FFFFFF : 0x14000000;
+
+        boolean prevDestructive = false;
+        for (int i = 0; i < actions.size(); i++) {
+            MenuAction act = actions.get(i);
+            if (i > 0) {
+                View divider = new View(ctx);
+                boolean isSectionBreak = act.destructive && !prevDestructive;
+                divider.setBackgroundColor(isSectionBreak ? sectionSepColor : hairlineColor);
+                listLayout.addView(divider, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    isSectionBreak ? sectionSepPx : hairlinePx
+                ));
+            }
+            prevDestructive = act.destructive;
+
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(MessengerUi.dp(ctx, 46));
+            row.setPadding(
+                MessengerUi.dp(ctx, 16),
+                MessengerUi.dp(ctx, 11),
+                MessengerUi.dp(ctx, 15),
+                MessengerUi.dp(ctx, 11)
+            );
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(rippleColor),
+                null,
+                new ColorDrawable(0xFFFFFFFF)
+            ));
+
+            int itemTint = act.destructive ? destructiveColor : textPrimary;
+
+            LinearLayout textCol = new LinearLayout(ctx);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams textColLp = new LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            );
+
+            TextView titleTv = new TextView(ctx);
+            titleTv.setText(act.title);
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+            titleTv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            titleTv.setTextColor(itemTint);
+            titleTv.setMaxLines(1);
+            titleTv.setEllipsize(TextUtils.TruncateAt.END);
+            textCol.addView(titleTv);
+
+            if (act.subtitle != null && !act.subtitle.isEmpty()) {
+                TextView subTv = new TextView(ctx);
+                subTv.setText(act.subtitle);
+                subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                subTv.setTextColor(textSecondary);
+                subTv.setMaxLines(1);
+                subTv.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                subLp.topMargin = MessengerUi.dp(ctx, 1.5f);
+                textCol.addView(subTv, subLp);
+            }
+            row.addView(textCol, textColLp);
+
+            if (act.iconRes != 0) {
+                Drawable icon = loadTintedDrawable(ctx, act.iconRes, itemTint);
+                if (icon != null) {
+                    ImageView iconView = new ImageView(ctx);
+                    iconView.setImageDrawable(icon);
+                    iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    int iconSize = MessengerUi.dp(ctx, 20);
+                    LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+                    iconLp.leftMargin = MessengerUi.dp(ctx, 14);
+                    row.addView(iconView, iconLp);
+                }
+            }
+
+            final Object actionCallback = act.action;
+            row.setOnClickListener(v -> {
+                try {
+                    v.performHapticFeedback(
+                        HapticFeedbackConstants.VIRTUAL_KEY,
+                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                    );
+                } catch (Throwable ignored) { }
+                clearActivityBlurImmediate();
+                invokeFunction0(actionCallback);
+            });
+
+            listLayout.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+        }
+
+        scrollView.addView(listLayout, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        menuHost.addView(scrollView, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        menuHost.invalidateOutline();
     }
 
-    private static void forwardToTarget(
-        View source,
-        View target,
-        MotionEvent event,
-        int[] srcLoc,
-        int[] dstLoc
-    ) {
+    private static Drawable loadTintedDrawable(Context ctx, int resId, int tint) {
         try {
-            source.getLocationOnScreen(srcLoc);
-            target.getLocationOnScreen(dstLoc);
-            MotionEvent copy = MotionEvent.obtain(event);
-            copy.offsetLocation(srcLoc[0] - dstLoc[0], srcLoc[1] - dstLoc[1]);
-            target.dispatchTouchEvent(copy);
-            copy.recycle();
-        } catch (Throwable ignored) { }
+            Drawable d = ctx.getDrawable(resId);
+            if (d == null) return null;
+            Drawable copy = d.mutate();
+            copy.setTint(tint);
+            return copy;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
-    private static View findScrollableChild(View view) {
-        if (view == null || view.getVisibility() != View.VISIBLE) return null;
-        if (view.canScrollVertically(-1) || view.canScrollVertically(1)) {
-            return view;
+    private static void invokeFunction0(Object fn) {
+        if (fn == null) return;
+        try {
+            Method invoke = fn.getClass().getMethod("invoke");
+            invoke.setAccessible(true);
+            invoke.invoke(fn);
+        } catch (Throwable failure) {
+            Log.w(TAG, "Unable to invoke context menu action", failure);
         }
-        String cls = view.getClass().getName();
-        if (cls.contains("RecyclerView") || cls.contains("ListView") || cls.contains("ScrollView")) {
-            return view;
+    }
+
+    private static boolean isDestructiveLabel(String label) {
+        String lower = label.toLowerCase(Locale.ROOT);
+        return lower.contains("delete")
+            || lower.contains("xóa")
+            || lower.contains("xoá")
+            || lower.contains("block")
+            || lower.contains("chặn")
+            || lower.contains("report")
+            || lower.contains("báo cáo")
+            || lower.contains("leave")
+            || lower.contains("rời khỏi");
+    }
+
+    // --- iOS Peek & Pop Animations & Interactive Touch Physics ---
+
+    private static void stylePreviewCard(View card, Context ctx, boolean dark) {
+        if (card == null) return;
+        final float radius = MessengerUi.dp(ctx, 22);
+        card.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                int w = view.getWidth();
+                int h = view.getHeight();
+                if (w > 0 && h > 0) {
+                    outline.setRoundRect(0, 0, w, h, radius);
+                }
+            }
+        });
+        card.setClipToOutline(true);
+        card.setElevation(MessengerUi.dp(ctx, 22));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            card.setOutlineAmbientShadowColor(dark ? 0xB3000000 : 0x33001A40);
+            card.setOutlineSpotShadowColor(dark ? 0xD9000000 : 0x52001A40);
         }
-        if (view instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) view;
-            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
-                View found = findScrollableChild(vg.getChildAt(i));
-                if (found != null) return found;
+        card.invalidateOutline();
+    }
+
+    private static void styleFallbackActionMenu(Context ctx, View menu, boolean dark) {
+        final float radiusPx = MessengerUi.dp(ctx, 16);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(radiusPx);
+        bg.setColor(dark ? 0xEE22242A : 0xF5FCFDFF);
+        bg.setStroke(
+            Math.max(1, MessengerUi.dp(ctx, 0.7f)),
+            dark ? 0x26FFFFFF : 0x16000000
+        );
+        menu.setBackground(bg);
+        menu.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                int w = view.getWidth();
+                int h = view.getHeight();
+                if (w > 0 && h > 0) {
+                    outline.setRoundRect(0, 0, w, h, radiusPx);
+                }
+            }
+        });
+        menu.setClipToOutline(true);
+        menu.setElevation(MessengerUi.dp(ctx, 16));
+        ViewGroup.LayoutParams rawLp = menu.getLayoutParams();
+        if (rawLp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
+            int targetTop = MessengerUi.dp(ctx, 10);
+            if (lp.topMargin != targetTop) {
+                lp.topMargin = targetTop;
+                menu.setLayoutParams(lp);
+            }
+        }
+        menu.invalidateOutline();
+    }
+
+    private static void animatePreviewCardIn(Context ctx, View card) {
+        card.animate().cancel();
+        float startOffsetY = MessengerUi.dp(ctx, 24);
+        card.setAlpha(0f);
+        card.setScaleX(0.72f);
+        card.setScaleY(0.72f);
+        card.setTranslationY(startOffsetY);
+
+        Runnable startAnim = () -> {
+            if (card.getWidth() > 0 && card.getHeight() > 0) {
+                card.setPivotX(card.getWidth() * 0.5f);
+                card.setPivotY(card.getHeight() * 0.55f);
+            }
+            card.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .setDuration(380L)
+                .setInterpolator(IOS_SPRING_CARD)
+                .start();
+        };
+        if (card.getWidth() > 0) {
+            startAnim.run();
+        } else {
+            card.post(startAnim);
+        }
+    }
+
+    private static void animateActionMenuIn(Context ctx, View menu, long delayMs) {
+        menu.animate().cancel();
+        float startOffsetY = -MessengerUi.dp(ctx, 14);
+        menu.setAlpha(0f);
+        menu.setScaleX(0.76f);
+        menu.setScaleY(0.70f);
+        menu.setTranslationY(startOffsetY);
+
+        Runnable startAnim = () -> {
+            if (menu.getWidth() > 0) {
+                menu.setPivotX(menu.getWidth() * 0.25f);
+                menu.setPivotY(0f);
+            }
+            menu.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .setStartDelay(delayMs)
+                .setDuration(330L)
+                .setInterpolator(IOS_SPRING_MENU)
+                .start();
+        };
+        if (menu.getWidth() > 0) {
+            startAnim.run();
+        } else {
+            menu.post(startAnim);
+        }
+    }
+
+    private static void installInteractivePhysics(
+        Context ctx,
+        ViewGroup root,
+        View scrim,
+        ViewGroup container,
+        View previewCard,
+        View blurTarget,
+        float maxBlurPx,
+        float targetScrimAlpha
+    ) {
+        if (Boolean.TRUE.equals(container.getTag(IOS_SETUP_TAG))) return;
+        container.setTag(IOS_SETUP_TAG, Boolean.TRUE);
+
+        final boolean[] dismissing = { false };
+        final int touchSlop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+        final float dismissThresholdPx = MessengerUi.dp(ctx, 74);
+        final float popThresholdPx = MessengerUi.dp(ctx, 58);
+
+        Runnable animateOutAndDismiss = () -> {
+            if (dismissing[0]) return;
+            dismissing[0] = true;
+            View menu = container.getChildCount() > 1 ? container.getChildAt(1) : null;
+
+            previewCard.animate().cancel();
+            previewCard.animate()
+                .scaleX(0.76f)
+                .scaleY(0.76f)
+                .alpha(0f)
+                .translationY(MessengerUi.dp(ctx, 20))
+                .setDuration(180L)
+                .setInterpolator(IOS_DISMISS_EASE)
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        clearActivityBlurImmediate();
+                        if (root != null) {
+                            root.performClick();
+                        }
+                    }
+                })
+                .start();
+
+            if (menu != null) {
+                menu.animate().cancel();
+                menu.animate()
+                    .scaleX(0.76f)
+                    .scaleY(0.72f)
+                    .alpha(0f)
+                    .translationY(-MessengerUi.dp(ctx, 12))
+                    .setDuration(145L)
+                    .setInterpolator(IOS_DISMISS_EASE)
+                    .start();
+            }
+            if (scrim != null) {
+                scrim.animate().cancel();
+                scrim.animate()
+                    .alpha(0f)
+                    .setDuration(175L)
+                    .setInterpolator(IOS_DISMISS_EASE)
+                    .start();
+            }
+            animateActivityBlur(blurTarget, currentBlurRadiusPx, 0f, 175L);
+        };
+
+        // Smooth reverse zoom-out when tapping the blurred backdrop outside preview & menu.
+        if (root != null) {
+            final float[] rootDown = new float[2];
+            final boolean[] rootOutside = { false };
+            root.setOnTouchListener((v, event) -> {
+                if (dismissing[0]) return true;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        rootDown[0] = event.getRawX();
+                        rootDown[1] = event.getRawY();
+                        rootOutside[0] = !isPointInsideView(previewCard, event.getRawX(), event.getRawY())
+                            && (container.getChildCount() <= 1
+                                || !isPointInsideView(container.getChildAt(1), event.getRawX(), event.getRawY()));
+                        return rootOutside[0];
+                    case MotionEvent.ACTION_UP:
+                        if (rootOutside[0]) {
+                            float dx = event.getRawX() - rootDown[0];
+                            float dy = event.getRawY() - rootDown[1];
+                            if (Math.hypot(dx, dy) < touchSlop * 2.5f) {
+                                animateOutAndDismiss.run();
+                            }
+                            rootOutside[0] = false;
+                            return true;
+                        }
+                        break;
+                    case MotionEvent.ACTION_CANCEL:
+                        rootOutside[0] = false;
+                        break;
+                    default:
+                        break;
+                }
+                return false;
+            });
+        }
+
+        // Interactive iOS Peek & Pop touch physics on the preview card tap overlay.
+        View tapOverlay = findPreviewTapOverlay(previewCard);
+        if (tapOverlay != null) {
+            final float[] downXY = new float[2];
+            final boolean[] dragging = { false };
+            final float[] lastDy = { 0f };
+
+            tapOverlay.setOnTouchListener((v, event) -> {
+                if (dismissing[0]) return true;
+                View menu = container.getChildCount() > 1 ? container.getChildAt(1) : null;
+
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downXY[0] = event.getRawX();
+                        downXY[1] = event.getRawY();
+                        dragging[0] = false;
+                        lastDy[0] = 0f;
+
+                        previewCard.animate().cancel();
+                        previewCard.animate()
+                            .scaleX(0.962f)
+                            .scaleY(0.962f)
+                            .setDuration(105L)
+                            .setInterpolator(DECEL)
+                            .start();
+                        if (menu != null) {
+                            menu.animate().cancel();
+                            menu.animate()
+                                .scaleX(0.982f)
+                                .scaleY(0.982f)
+                                .alpha(0.90f)
+                                .setDuration(105L)
+                                .setInterpolator(DECEL)
+                                .start();
+                        }
+                        return true;
+
+                    case MotionEvent.ACTION_MOVE: {
+                        float rawDx = event.getRawX() - downXY[0];
+                        float rawDy = event.getRawY() - downXY[1];
+                        if (!dragging[0] && Math.hypot(rawDx, rawDy) > touchSlop) {
+                            dragging[0] = true;
+                            previewCard.animate().cancel();
+                            if (menu != null) menu.animate().cancel();
+                        }
+                        if (dragging[0]) {
+                            lastDy[0] = rawDy;
+                            float tx = rawDx * 0.14f;
+                            float ty = rawDy * 0.42f;
+                            previewCard.setTranslationX(tx);
+                            previewCard.setTranslationY(ty);
+
+                            float scale;
+                            if (rawDy >= 0f) {
+                                // Pull down shrinks card ("thu nhỏ dần") and clears blur to dismiss.
+                                float p = Math.min(1f, rawDy / (dismissThresholdPx * 2.4f));
+                                scale = 0.962f - p * 0.18f;
+                                if (menu != null) {
+                                    menu.setAlpha(Math.max(0f, 0.90f - p * 1.45f));
+                                    menu.setScaleX(Math.max(0.84f, 0.982f - p * 0.14f));
+                                    menu.setScaleY(Math.max(0.84f, 0.982f - p * 0.14f));
+                                    menu.setTranslationY(-p * MessengerUi.dp(ctx, 10));
+                                }
+                                if (scrim != null) {
+                                    scrim.setAlpha(targetScrimAlpha * (1f - p * 0.55f));
+                                }
+                                applyBlurRadius(blurTarget, maxBlurPx * (1f - p * 0.55f));
+                            } else {
+                                // Push up expands card ("phóng to") like iOS Pop into full chat.
+                                float p = Math.min(1f, -rawDy / (popThresholdPx * 2.1f));
+                                scale = 0.962f + p * 0.092f;
+                                if (menu != null) {
+                                    menu.setAlpha(Math.max(0.15f, 0.90f - p * 0.75f));
+                                    menu.setScaleX(0.982f - p * 0.06f);
+                                    menu.setScaleY(0.982f - p * 0.06f);
+                                }
+                            }
+                            previewCard.setScaleX(scale);
+                            previewCard.setScaleY(scale);
+                        }
+                        return true;
+                    }
+
+                    case MotionEvent.ACTION_UP: {
+                        boolean isTap = !dragging[0];
+                        boolean pushedUpToPop = dragging[0] && lastDy[0] < -popThresholdPx;
+                        boolean pulledDownToDismiss = dragging[0] && lastDy[0] > dismissThresholdPx;
+
+                        if (pulledDownToDismiss) {
+                            animateOutAndDismiss.run();
+                        } else if (isTap || pushedUpToPop) {
+                            dismissing[0] = true;
+                            try {
+                                previewCard.performHapticFeedback(
+                                    HapticFeedbackConstants.VIRTUAL_KEY,
+                                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                                );
+                            } catch (Throwable ignored) { }
+                            if (menu != null) {
+                                menu.animate().cancel();
+                                menu.animate()
+                                    .alpha(0f)
+                                    .scaleX(0.90f)
+                                    .scaleY(0.90f)
+                                    .setDuration(105L)
+                                    .start();
+                            }
+                            previewCard.animate().cancel();
+                            previewCard.animate()
+                                .scaleX(1.048f)
+                                .scaleY(1.048f)
+                                .translationX(0f)
+                                .translationY(0f)
+                                .setDuration(105L)
+                                .setInterpolator(DECEL)
+                                .setListener(new AnimatorListenerAdapter() {
+                                    @Override
+                                    public void onAnimationEnd(Animator animation) {
+                                        clearActivityBlurImmediate();
+                                        v.performClick();
+                                    }
+                                })
+                                .start();
+                        } else {
+                            snapBack(previewCard, menu, scrim, blurTarget, maxBlurPx, targetScrimAlpha);
+                        }
+                        dragging[0] = false;
+                        return true;
+                    }
+
+                    case MotionEvent.ACTION_CANCEL:
+                        dragging[0] = false;
+                        snapBack(previewCard, menu, scrim, blurTarget, maxBlurPx, targetScrimAlpha);
+                        return true;
+
+                    default:
+                        return false;
+                }
+            });
+        }
+    }
+
+    private static void snapBack(
+        View previewCard,
+        View menu,
+        View scrim,
+        View blurTarget,
+        float maxBlurPx,
+        float targetScrimAlpha
+    ) {
+        previewCard.animate().cancel();
+        previewCard.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationX(0f)
+            .translationY(0f)
+            .setDuration(300L)
+            .setInterpolator(IOS_SPRING_SNAP)
+            .start();
+        if (menu != null) {
+            menu.animate().cancel();
+            menu.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(280L)
+                .setInterpolator(IOS_SPRING_SNAP)
+                .start();
+        }
+        if (scrim != null) {
+            scrim.animate().cancel();
+            scrim.animate()
+                .alpha(targetScrimAlpha)
+                .setDuration(220L)
+                .start();
+        }
+        animateActivityBlur(blurTarget, currentBlurRadiusPx, maxBlurPx, 220L);
+    }
+
+    private static View findPreviewTapOverlay(View previewCard) {
+        if (previewCard == null) return null;
+        View tagged = previewCard.findViewWithTag(TAP_OVERLAY_TAG);
+        if (tagged != null) return tagged;
+        if (previewCard instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) previewCard;
+            for (int i = vg.getChildCount() - 1; i >= 1; i--) {
+                View child = vg.getChildAt(i);
+                if (child != null && !(child instanceof ViewGroup)) {
+                    return child;
+                }
             }
         }
         return null;
-    }
-
-    /**
-     * Plays a crisp iPhone-style zoom-out shrink animation when the user taps outside the preview
-     * card / menu to dismiss, then invokes Messenger's native root click dismiss handler.
-     */
-    private static void attachSmoothZoomOutOnScrimTap(
-        Object fragment,
-        ViewGroup root,
-        ViewGroup container,
-        Context ctx
-    ) {
-        if (root == null || container == null || Boolean.TRUE.equals(root.getTag(DISMISS_HOOK_TAG))) {
-            return;
-        }
-        root.setTag(DISMISS_HOOK_TAG, Boolean.TRUE);
-        final int touchSlop = ViewConfiguration.get(ctx).getScaledTouchSlop();
-
-        root.setOnTouchListener(new View.OnTouchListener() {
-            private float downX;
-            private float downY;
-            private boolean dismissing;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                if (dismissing) return true;
-                int action = event.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    downX = event.getX();
-                    downY = event.getY();
-                    return true;
-                }
-                if (action == MotionEvent.ACTION_UP) {
-                    float dx = Math.abs(event.getX() - downX);
-                    float dy = Math.abs(event.getY() - downY);
-                    if (dx <= touchSlop && dy <= touchSlop) {
-                        dismissing = true;
-                        runZoomOutAndDismiss(fragment, root, container, ctx);
-                        return true;
-                    }
-                }
-                return false;
-            }
-        });
-    }
-
-    private static void runZoomOutAndDismiss(
-        Object fragment,
-        ViewGroup root,
-        ViewGroup container,
-        Context ctx
-    ) {
-        clearBlur(fragment);
-        View previewCard = container.getChildCount() >= 1 ? container.getChildAt(0) : null;
-        View actionMenu = container.getChildCount() >= 2 ? container.getChildAt(1) : null;
-
-        if (actionMenu != null) {
-            actionMenu.animate().cancel();
-            actionMenu.animate()
-                .scaleX(0.80f)
-                .scaleY(0.80f)
-                .translationY(-MessengerUi.dp(ctx, 10))
-                .alpha(0f)
-                .setDuration(140L)
-                .setInterpolator(new DecelerateInterpolator(1.6f))
-                .start();
-        }
-        if (root.getChildCount() >= 1) {
-            View scrim = root.getChildAt(0);
-            if (scrim != null) {
-                scrim.animate().cancel();
-                scrim.animate().alpha(0f).setDuration(155L).start();
-            }
-        }
-        if (previewCard != null) {
-            previewCard.animate().cancel();
-            previewCard.animate()
-                .scaleX(0.70f)
-                .scaleY(0.70f)
-                .translationY(MessengerUi.dp(ctx, 20))
-                .alpha(0f)
-                .setDuration(165L)
-                .setInterpolator(new DecelerateInterpolator(1.8f))
-                .withEndAction(() -> {
-                    try {
-                        root.performClick();
-                    } catch (Throwable ignored) { }
-                })
-                .start();
-        } else {
-            root.performClick();
-        }
     }
 
     private static ViewGroup findPreviewContainer(ViewGroup root) {
@@ -611,91 +1042,104 @@ public final class MessengerChatPreview {
         return null;
     }
 
-    private static void stylePreviewCard(View card, Context ctx, boolean dark) {
-        if (card == null) return;
-        final float radius = MessengerUi.dp(ctx, 24);
-        card.setOutlineProvider(new ViewOutlineProvider() {
+    private static View findScrimView(ViewGroup root, View container) {
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (child != null && child != container && child.getTag(BLUR_OVERLAY_TAG) == null) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isPointInsideView(View view, float rawX, float rawY) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return false;
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        return rawX >= loc[0]
+            && rawX <= loc[0] + view.getWidth()
+            && rawY >= loc[1]
+            && rawY <= loc[1] + view.getHeight();
+    }
+
+    // --- Backdrop Blur (API 31+ animated RenderEffect + API <31 snapshot fallback) ---
+
+    private static View resolveUnderlyingActivityDecor(Context ctx, View dialogRoot) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null;
+        Activity act = MessengerEnv.activityOf(ctx);
+        if (act == null) act = MessengerEnv.currentActivity();
+        if (act == null || act.isFinishing() || act.isDestroyed()) return null;
+        Window window = act.getWindow();
+        if (window == null) return null;
+        View decor = window.getDecorView();
+        if (decor == null || (dialogRoot != null && decor == dialogRoot.getRootView())) {
+            return null;
+        }
+        View content = decor.findViewById(android.R.id.content);
+        return content != null ? content : decor;
+    }
+
+    private static void animateActivityBlur(View target, float fromPx, float toPx, long durationMs) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || target == null) return;
+        cancelBlurAnimator();
+        activeBlurTarget = new WeakReference<>(target);
+        ValueAnimator anim = ValueAnimator.ofFloat(fromPx, toPx);
+        anim.setDuration(durationMs);
+        anim.setInterpolator(DECEL);
+        anim.addUpdateListener(a -> applyBlurRadius(target, (Float) a.getAnimatedValue()));
+        anim.addListener(new AnimatorListenerAdapter() {
             @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
-            }
-        });
-        card.setClipToOutline(true);
-        card.setElevation(MessengerUi.dp(ctx, 22));
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            card.setOutlineAmbientShadowColor(dark ? 0xB3000000 : 0x33001A40);
-            card.setOutlineSpotShadowColor(dark ? 0xD9000000 : 0x52001A40);
-        }
-        card.invalidateOutline();
-    }
-
-    /**
-     * Preserves Messenger's native action menu background, typography, icons, and theme completely,
-     * adjusting only top spacing between the preview card and the native menu.
-     */
-    private static void adjustActionMenuSpacing(View menu, Context ctx) {
-        if (menu == null) return;
-        ViewGroup.LayoutParams rawLp = menu.getLayoutParams();
-        if (rawLp instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
-            int targetTop = MessengerUi.dp(ctx, 10);
-            if (lp.topMargin != targetTop) {
-                lp.topMargin = targetTop;
-                menu.setLayoutParams(lp);
-            }
-        }
-    }
-
-    private static String extractItemLabel(Object item) {
-        StringBuilder sb = new StringBuilder();
-        Class<?> cls = item.getClass();
-        while (cls != null && cls != Object.class) {
-            for (Field f : cls.getDeclaredFields()) {
-                if (f.getType() == String.class) {
-                    try {
-                        f.setAccessible(true);
-                        Object v = f.get(item);
-                        if (v instanceof String && !((String) v).isEmpty()) {
-                            if (sb.length() > 0) sb.append(' ');
-                            sb.append((String) v);
-                        }
-                    } catch (Throwable ignored) { }
+            public void onAnimationEnd(Animator animation) {
+                if (toPx <= 0.5f) {
+                    applyBlurRadius(target, 0f);
                 }
             }
-            cls = cls.getSuperclass();
-        }
-        return sb.toString();
+        });
+        activeBlurAnimator = anim;
+        anim.start();
     }
 
-    private static boolean matchesAny(String text, String... keywords) {
-        if (text == null || text.isEmpty()) return false;
-        for (String kw : keywords) {
-            if (text.contains(kw)) return true;
-        }
-        return false;
+    private static void applyBlurRadius(View target, float radiusPx) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || target == null) return;
+        try {
+            currentBlurRadiusPx = Math.max(0f, radiusPx);
+            Api31Blur.apply(target, currentBlurRadiusPx);
+        } catch (Throwable ignored) { }
     }
 
-    private static void applyBackdropBlur(Object fragment, ViewGroup root, Context ctx, boolean dark) {
-        Activity host = findActivity(ctx);
-        if (host == null || host.getWindow() == null) return;
-
-        View hostContent = host.getWindow().getDecorView().findViewById(android.R.id.content);
-        if (hostContent == null) hostContent = host.getWindow().getDecorView();
-
-        if (Build.VERSION.SDK_INT >= 31) {
+    private static void cancelBlurAnimator() {
+        ValueAnimator anim = activeBlurAnimator;
+        if (anim != null) {
+            activeBlurAnimator = null;
             try {
-                float blurRadius = Math.max(18f, 22f * ctx.getResources().getDisplayMetrics().density * 0.5f);
-                hostContent.setRenderEffect(
-                    RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
-                );
-                BLURRED_TARGETS.put(fragment, new WeakReference<>(hostContent));
+                anim.cancel();
             } catch (Throwable ignored) { }
-            return;
         }
+    }
 
-        // API 28-30 fallback: fast downsampled software blur snapshot behind the dim scrim.
+    private static void clearActivityBlurImmediate() {
+        cancelBlurAnimator();
+        currentBlurRadiusPx = 0f;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        View target = activeBlurTarget.get();
+        activeBlurTarget = new WeakReference<>(null);
+        if (target != null) {
+            try {
+                Api31Blur.clear(target);
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    private static void applyLegacyBackdropBlur(ViewGroup root, Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return;
         try {
             if (root.findViewWithTag(BLUR_OVERLAY_TAG) != null) return;
+            Activity host = MessengerEnv.activityOf(ctx);
+            if (host == null) host = MessengerEnv.currentActivity();
+            if (host == null || host.getWindow() == null) return;
+            View hostContent = host.getWindow().getDecorView().findViewById(android.R.id.content);
+            if (hostContent == null) hostContent = host.getWindow().getDecorView();
+
             int w = hostContent.getWidth();
             int h = hostContent.getHeight();
             if (w <= 0 || h <= 0) return;
@@ -720,19 +1164,9 @@ public final class MessengerChatPreview {
             blurBg.animate()
                 .alpha(1f)
                 .setDuration(200L)
-                .setInterpolator(new DecelerateInterpolator())
+                .setInterpolator(DECEL)
                 .start();
         } catch (Throwable ignored) { }
-    }
-
-    private static Activity findActivity(Context context) {
-        Context cur = context;
-        int depth = 0;
-        while (cur instanceof ContextWrapper && depth++ < 10) {
-            if (cur instanceof Activity) return (Activity) cur;
-            cur = ((ContextWrapper) cur).getBaseContext();
-        }
-        return null;
     }
 
     private static void fastBoxBlur(Bitmap bmp, int w, int h, int radius) {
@@ -782,5 +1216,104 @@ public final class MessengerChatPreview {
 
     private static int clamp(int v, int min, int max) {
         return v < min ? min : Math.min(v, max);
+    }
+
+    private static Object readField(Object obj, String fieldName) {
+        Class<?> cls = obj.getClass();
+        while (cls != null && cls != Object.class) {
+            try {
+                Field f = cls.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                return f.get(obj);
+            } catch (NoSuchFieldException ignored) {
+                cls = cls.getSuperclass();
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static String asNonEmptyString(Object obj) {
+        if (!(obj instanceof String)) return null;
+        String s = ((String) obj).trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private static final class MenuAction {
+        final String title;
+        final String subtitle;
+        final int iconRes;
+        final Object action;
+        final boolean destructive;
+
+        MenuAction(String title, String subtitle, int iconRes, Object action, boolean destructive) {
+            this.title = title;
+            this.subtitle = subtitle;
+            this.iconRes = iconRes;
+            this.action = action;
+            this.destructive = destructive;
+        }
+    }
+
+    private static final class MaxHeightScrollView extends ScrollView {
+        private final int maxHeightPx;
+
+        MaxHeightScrollView(Context context, int maxHeightPx) {
+            super(context);
+            this.maxHeightPx = maxHeightPx;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int cappedHeightSpec = MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.AT_MOST);
+            super.onMeasure(widthMeasureSpec, cappedHeightSpec);
+        }
+    }
+
+    /** Isolated API 31+ RenderEffect helper so older ART verifiers and Android Lint stay clean. */
+    @TargetApi(Build.VERSION_CODES.S)
+    private static final class Api31Blur {
+        static void apply(View target, float radiusPx) {
+            if (radiusPx < 0.6f) {
+                target.setRenderEffect(null);
+            } else {
+                target.setRenderEffect(
+                    RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
+                );
+            }
+        }
+
+        static void clear(View target) {
+            target.setRenderEffect(null);
+        }
+    }
+
+    /**
+     * Analytically solved underdamped harmonic spring interpolator matching iOS UIKit spring
+     * curves: crisp initial launch, subtle tactile overshoot (~3%), and smooth settle to 1.0.
+     */
+    private static final class SpringInterpolator implements Interpolator {
+        private final float dampingRatio;
+        private final float angularFreq;
+        private final float dampedFreq;
+
+        SpringInterpolator(float dampingRatio, float angularFreq) {
+            this.dampingRatio = dampingRatio;
+            this.angularFreq = angularFreq;
+            this.dampedFreq = angularFreq
+                * (float) Math.sqrt(Math.max(0.01f, 1f - dampingRatio * dampingRatio));
+        }
+
+        @Override
+        public float getInterpolation(float t) {
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 1f;
+            double decay = Math.exp(-dampingRatio * angularFreq * t);
+            double cos = Math.cos(dampedFreq * t);
+            double sin = Math.sin(dampedFreq * t);
+            double value = 1.0 - decay * (cos + (dampingRatio * angularFreq / dampedFreq) * sin);
+            return (float) value;
+        }
     }
 }

@@ -13,15 +13,13 @@ import android.widget.TextView;
 import java.util.Locale;
 
 import app.aqua.extension.facebook.settings.FacebookPrefs;
-import app.aqua.extension.facebook.settings.FacebookSettingsPage;
 import app.aqua.extension.facebook.shared.FacebookEnv;
 
 /**
  * Clean UI controller for Facebook:
  * - Hides Meta AI plugins, search pills, and floating AI buttons
  * - Hides unwanted navigation bar tabs (Reels, Video, Marketplace, Friends, Dating)
- * - Blocks in-app update prompts / Play Store upgrade redirects
- * - Binds long-press on the Menu tab to open Aqua Settings instantly.
+ * - Blocks in-app update prompts / Play Store upgrade redirects.
  */
 @SuppressWarnings("unused")
 public final class FacebookCleanUi {
@@ -87,37 +85,23 @@ public final class FacebookCleanUi {
                 tabBar.getContext(), FacebookPrefs.HIDE_TAB_DATING, FacebookPrefs.DEFAULT_HIDE_TAB_DATING
             );
 
-            for (int i = 0; i < tabBar.getChildCount(); i++) {
+            int count = tabBar.getChildCount();
+            for (int i = 0; i < count; i++) {
                 View child = tabBar.getChildAt(i);
                 if (child == null) continue;
                 String desc = collectLabel(child).toLowerCase(Locale.ROOT);
-                if (desc.isEmpty()) continue;
 
-                boolean shouldHide =
-                    (hideReels && (desc.contains("reels") || desc.contains("thước phim")))
-                    || (hideVideo && (desc.contains("video") || desc.contains("watch")))
-                    || (hideMarketplace && desc.contains("marketplace"))
-                    || (hideFriends && (desc.contains("friends") || desc.contains("bạn bè")))
-                    || (hideDating && (desc.contains("dating") || desc.contains("hẹn hò")));
+                if (!desc.isEmpty()) {
+                    boolean shouldHide =
+                        (hideReels && (desc.contains("reels") || desc.contains("thước phim")))
+                        || (hideVideo && (desc.contains("video") || desc.contains("watch")))
+                        || (hideMarketplace && desc.contains("marketplace"))
+                        || (hideFriends && (desc.contains("friends") || desc.contains("bạn bè")))
+                        || (hideDating && (desc.contains("dating") || desc.contains("hẹn hò")));
 
-                int desired = shouldHide ? View.GONE : View.VISIBLE;
-                if (child.getVisibility() != desired) {
-                    child.setVisibility(desired);
-                }
-
-                // Long-press the Menu/Profile tab to open Aqua Settings from anywhere.
-                if (desc.contains("menu") || desc.contains("bookmarks") || desc.contains("cài đặt")) {
-                    Object bound = child.getTag(0x7A0A0001);
-                    if (bound == null) {
-                        child.setTag(0x7A0A0001, Boolean.TRUE);
-                        child.setOnLongClickListener(v -> {
-                            Activity host = FacebookEnv.activityOf(v.getContext());
-                            if (host != null) {
-                                FacebookSettingsPage.showSettingsDialog(host);
-                                return true;
-                            }
-                            return false;
-                        });
+                    int desired = shouldHide ? View.GONE : View.VISIBLE;
+                    if (child.getVisibility() != desired) {
+                        child.setVisibility(desired);
                     }
                 }
             }

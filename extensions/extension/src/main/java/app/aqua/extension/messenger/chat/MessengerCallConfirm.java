@@ -251,10 +251,12 @@ public final class MessengerCallConfirm {
             });
 
             dialog.setContentView(card);
+            dialog.show();
             Window window = dialog.getWindow();
             if (window != null) {
                 window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                 window.setWindowAnimations(android.R.style.Animation_Dialog);
+                window.setGravity(Gravity.CENTER);
                 window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                 window.setDimAmount(0.52f);
                 int width = Math.min(
@@ -263,7 +265,6 @@ public final class MessengerCallConfirm {
                 );
                 window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
             }
-            dialog.show();
         } catch (Throwable failure) {
             Log.w(TAG, "Failed to display call confirmation dialog", failure);
             if (decided.compareAndSet(false, true)) {

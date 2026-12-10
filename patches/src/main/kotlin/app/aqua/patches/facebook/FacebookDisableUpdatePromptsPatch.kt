@@ -45,6 +45,10 @@ val facebookDisableUpdatePromptsPatch = patch(
 
         // 2. Intercept Play Store / SelfUpdate intents in FbFragmentActivity.startActivity(Intent).
         val startAct = FbFragmentActivityStartActivityFingerprint.method
+        // The injected code uses v0 as scratch; make sure it is a true local (never aliases p0/p1).
+        check(startAct.implementation!!.registerCount - 2 >= 1) {
+            "FbFragmentActivity.startActivity has no free local register"
+        }
         val callSig = "$FB_CLEAN_UI->shouldBlockActivityIntent(Landroid/content/Intent;)Z"
         if (startAct.implementation!!.instructions.none {
                 (it as? ReferenceInstruction)?.reference?.toString() == callSig

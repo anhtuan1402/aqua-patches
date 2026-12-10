@@ -48,7 +48,6 @@ public final class MessengerSettingsPage {
     static final int FEATURE_DISABLE_UPDATES = 1 << 12;
     static final int FEATURE_PATCH_UPDATES = 1 << 13;
     static final int FEATURE_LIQUID_GLASS = 1 << 14;
-    static final int FEATURE_RECALLED_MESSAGES = 1 << 15;
 
     private MessengerSettingsPage() { }
 
@@ -90,7 +89,7 @@ public final class MessengerSettingsPage {
             }
         }
 
-        boolean dark = MessengerEnv.isDarkMode(activity);
+        boolean dark = MessengerEnv.isDarkMode(activity, container);
         boolean vi = MessengerEnv.isVietnamese(activity);
 
         LinearLayout wrapper = new LinearLayout(activity);
@@ -119,7 +118,7 @@ public final class MessengerSettingsPage {
 
         // Aqua droplet emblem
         TextView badge = new TextView(activity);
-        badge.setText("AM");
+        badge.setText("AQ");
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setTextColor(0xFFFFFFFF);
@@ -145,8 +144,8 @@ public final class MessengerSettingsPage {
 
         TextView subtitle = new TextView(activity);
         subtitle.setText(vi
-            ? "Quyền riêng tư, chặn quảng cáo, xem trước & kính lỏng"
-            : "Privacy, ad blocker, chat previews & Liquid Glass"
+            ? "Quyền riêng tư, chặn quảng cáo, xem trước & thanh nổi"
+            : "Privacy, ad blocker, chat previews & floating nav"
         );
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
         subtitle.setTextColor(MessengerUi.secondaryText(dark));
@@ -164,7 +163,7 @@ public final class MessengerSettingsPage {
 
         EntryState state = new EntryState(feature);
         wrapper.setTag(ENTRY_TAG, state);
-        card.setOnClickListener(v -> openSettingsDialog(activity, state));
+        card.setOnClickListener(v -> openSettingsDialog(activity, container, state));
 
         wrapper.addView(card, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -183,12 +182,12 @@ public final class MessengerSettingsPage {
         container.addView(wrapper, insertIdx, wrapperLp);
     }
 
-    private static void openSettingsDialog(Activity activity, EntryState state) {
+    private static void openSettingsDialog(Activity activity, View anchorView, EntryState state) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         if (state.activeDialog != null && state.activeDialog.isShowing()) return;
 
         try {
-            boolean dark = MessengerEnv.isDarkMode(activity);
+            boolean dark = MessengerEnv.isDarkMode(activity, anchorView);
             boolean vi = MessengerEnv.isVietnamese(activity);
 
             Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
@@ -338,25 +337,10 @@ public final class MessengerSettingsPage {
 
         // 1. Privacy
         int privacyMask = FEATURE_READ_RECEIPTS | FEATURE_TYPING_INDICATOR | FEATURE_ANONYMOUS_STORY
-            | FEATURE_SCREENSHOT_DETECTION | FEATURE_ALLOW_SCREENSHOTS | FEATURE_RECALLED_MESSAGES;
+            | FEATURE_SCREENSHOT_DETECTION | FEATURE_ALLOW_SCREENSHOTS;
         if ((features & privacyMask) != 0) {
             MessengerUi.addCategoryHeader(content, activity, vi ? "Quyền riêng tư" : "Privacy", dark);
             LinearLayout card = MessengerUi.createGroupCard(content, activity, dark);
-
-            if ((features & FEATURE_RECALLED_MESSAGES) != 0) {
-                MessengerUi.addToggleRow(
-                    card, activity,
-                    vi ? "Giữ & khôi phục tin nhắn đã thu hồi" : "Keep & restore recalled messages",
-                    vi ? "Lưu tạm nội dung tin nhắn và tự động khôi phục lại nếu đối phương thu hồi (kể cả khi chưa mở đoạn chat)."
-                        : "Caches received messages and restores their content if the sender unsends them.",
-                    prefs.getBoolean(
-                        MessengerPrefs.KEEP_RECALLED_MESSAGES,
-                        MessengerPrefs.DEFAULT_KEEP_RECALLED_MESSAGES
-                    ),
-                    true, dark,
-                    enabled -> prefs.edit().putBoolean(MessengerPrefs.KEEP_RECALLED_MESSAGES, enabled).apply()
-                );
-            }
 
             if ((features & FEATURE_READ_RECEIPTS) != 0) {
                 MessengerUi.addToggleRow(
@@ -609,16 +593,16 @@ public final class MessengerSettingsPage {
             }
         }
 
-        // 5. Appearance (Liquid Glass)
+        // 5. Appearance (Liquid Glass nav bar)
         if ((features & FEATURE_LIQUID_GLASS) != 0) {
             MessengerUi.addCategoryHeader(content, activity, vi ? "Giao diện" : "Appearance", dark);
             LinearLayout card = MessengerUi.createGroupCard(content, activity, dark);
 
             MessengerUi.addToggleRow(
                 card, activity,
-                vi ? "Kính lỏng (Liquid Glass)" : "Liquid Glass navigation bar",
-                vi ? "Biến thanh điều hướng dưới và khung xem trước chat thành kính lỏng nổi trong suốt."
-                    : "Floating frosted Liquid Glass bottom bar and glass chat preview styling.",
+                vi ? "Thanh điều hướng Kính lỏng (Liquid Glass)" : "Liquid Glass navigation bar",
+                vi ? "Kính lỏng khúc xạ GPU thời gian thực (Android 13+), nhún lò xo & hiệu ứng giọt nước."
+                    : "Real-time GPU refraction glass bar (Android 13+), spring capsule & press droplet.",
                 prefs.getBoolean(MessengerPrefs.LIQUID_GLASS_NAV_BAR, MessengerPrefs.DEFAULT_LIQUID_GLASS_NAV_BAR),
                 true, dark,
                 enabled -> {

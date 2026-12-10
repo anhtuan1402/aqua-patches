@@ -1026,33 +1026,6 @@
     },
     {
       "name": "Keep recalled messages",
-      "description": "Keep and restore unsent/recalled Messenger messages (including E2EE chats and messages recalled before opening the thread) with a recalled label when enabled in Aqua Settings.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.facebook.orca",
-          "name": "Messenger",
-          "description": null,
-          "apkFileType": "APK",
-          "appIconColor": "#0084FF",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "589.0.0.118.98",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Keep recalled messages",
       "description": "Keep and restore received messages (including live and offline/deferred recalls) with a clear recalled badge beside the sent time when enabled in Aqua Settings.",
       "default": true,
       "category": null,
@@ -1087,7 +1060,7 @@
     },
     {
       "name": "Liquid Glass navigation bar",
-      "description": "Transforms Facebook's navigation tab bar into a floating translucent Liquid Glass crystal capsule with specular sheen. Supports live toggling in Aqua Settings.",
+      "description": "Moves Facebook's navigation tab bar to the bottom and renders a real-time GPU Liquid Glass floating bar (AGSL refraction, color-adapting edge light, spring capsule, magnifying press droplet) with auto-hide on scroll and live Aqua Settings toggles.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -1114,7 +1087,7 @@
     },
     {
       "name": "Liquid Glass navigation bar",
-      "description": "Transforms Messenger's bottom navigation bar into a floating translucent Liquid Glass capsule with live backdrop blur and adds a matching specular rim to the chat preview card. Supports live toggling in Settings.",
+      "description": "Replaces Messenger's bottom tab bar with a real-time GPU Liquid Glass floating bar (AGSL refraction, color-adapting edge light, spring capsule, magnifying press droplet). Supports live toggling in Aqua Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -1297,7 +1270,7 @@
     },
     {
       "name": "Preview chat on long press",
-      "description": "Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with iPhone-style Peek & Pop blur, haptics, and spring animations.",
+      "description": "Unlocks Messenger's long-press chat preview in Inbox, E2EE, and Message Requests with authentic iPhone Peek & Pop physics, blur, haptics, and a scrollable iOS context menu.",
       "default": true,
       "category": null,
       "compatiblePackages": [

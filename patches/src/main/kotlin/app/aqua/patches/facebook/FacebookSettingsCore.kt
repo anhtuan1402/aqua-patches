@@ -68,7 +68,7 @@ internal fun registerFacebookSetting(flagMethodName: String) {
     )
 }
 
-/** Wires shared lifecycle, SettingsActivity entry, and TabBar hooks idempotently once per patch run. */
+/** Wires shared lifecycle, Settings & Privacy Aqua entry, and TabBar CleanUi hooks idempotently. */
 internal fun ensureFacebookCoreHooks() {
     // 1. FbFragmentActivity.onResume() -> FacebookSettingsPage.onActivityResume(this)
     val onResume = FbFragmentActivityOnResumeFingerprint.method
@@ -112,7 +112,7 @@ internal fun ensureFacebookCoreHooks() {
         }
     }
 
-    // 4. TabBarContainerLayout.onLayout -> CleanUi tab hiding & Menu long-press Aqua Settings shortcut
+    // 4. TabBarContainerLayout.onLayout -> CleanUi tab hiding
     val tabOnLayout = FbTabBarOnLayoutFingerprint.method
     val tabCleanCall = "$FB_CLEAN_UI->onTabBarLayout(Landroid/view/ViewGroup;)V"
     if (tabOnLayout.implementation!!.instructions.none {

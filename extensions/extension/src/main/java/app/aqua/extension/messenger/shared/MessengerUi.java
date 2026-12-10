@@ -286,20 +286,22 @@ public final class MessengerUi {
         ));
     }
 
-    /** Crisp custom iOS/Messenger-style pill toggle switch (zero theme/drawable dependency). */
+    /** Crisp custom iOS/Messenger-style pill toggle switch (zero theme/drawable/software-layer dependency). */
     private static final class PillSwitch extends View {
         private final boolean dark;
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF trackRect = new RectF();
+        private final float shadowOffsetY;
         private boolean checked;
 
         PillSwitch(Context context, boolean dark) {
             super(context);
             this.dark = dark;
+            this.shadowOffsetY = Math.max(1f, dp(context, 0.9f));
+            shadowPaint.setColor(0x28000000);
             thumbPaint.setColor(Color.WHITE);
-            thumbPaint.setShadowLayer(dp(context, 1.5f), 0f, dp(context, 0.8f), 0x33000000);
-            setLayerType(LAYER_TYPE_SOFTWARE, null);
         }
 
         boolean isChecked() {
@@ -324,7 +326,9 @@ public final class MessengerUi {
             float pad = h * 0.11f;
             float thumbR = (h - pad * 2f) * 0.5f;
             float cx = checked ? (w - pad - thumbR) : (pad + thumbR);
-            canvas.drawCircle(cx, h * 0.5f, thumbR, thumbPaint);
+            float cy = h * 0.5f;
+            canvas.drawCircle(cx, cy + shadowOffsetY, thumbR + 0.5f, shadowPaint);
+            canvas.drawCircle(cx, cy, thumbR, thumbPaint);
         }
     }
 }
