@@ -375,6 +375,50 @@
       "options": []
     },
     {
+      "name": "Custom Google Maps API key",
+      "description": "Replaces Zalo's Google Maps API key with your own so Maps and live location sharing keep working after the app is re-signed. Create a Maps SDK for Android key in Google Cloud Console and restrict it to package com.zing.zalo with the SHA-1 of the key that signs your patched app (Morphe Manager shows it), or leave the key unrestricted. Does nothing while the key is empty.",
+      "default": false,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.zing.zalo",
+          "name": "Zalo",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#0068FF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "26.12.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "26.11.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": [
+        {
+          "key": "apiKey",
+          "title": "Google Maps API key",
+          "description": "Your own Maps SDK for Android API key (starts with \"AIza\"). Leave empty to keep Zalo's key.",
+          "required": false,
+          "type": "java.lang.String (Kotlin reflection is not available)",
+          "default": "",
+          "values": null
+        }
+      ]
+    },
+    {
       "name": "Disable feed auto-refresh",
       "description": "Prevents Facebook from automatically refreshing and jumping your News Feed back to the top when returning to the app, while keeping manual pull-to-refresh working.",
       "default": true,

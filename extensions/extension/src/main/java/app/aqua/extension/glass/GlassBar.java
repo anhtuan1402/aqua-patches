@@ -175,6 +175,9 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
     // Auto-hide on scroll state (Facebook)
     private boolean scrollHidden = false;
     private boolean drawerOpen = false;
+    private boolean covered = false;
+    private int coverStreak = 0;
+    private long lastCoverCheckMs = 0L;
     private long lastDrawerCheckMs = 0L;
     private long lastScrollScanMs = 0L;
     private WeakReference<View> activeScrollableRef;
@@ -799,7 +802,18 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
             resetScrollTracking();
         }
 
-        boolean shouldShowDock = appBarActive && !scrollHidden;
+        if (appBarActive) {
+            if (now - lastCoverCheckMs >= 120L) {
+                lastCoverCheckMs = now;
+                coverStreak = isCoveredByOverlay(row) ? coverStreak + 1 : 0;
+                covered = coverStreak >= 2;
+            }
+        } else {
+            covered = false;
+            coverStreak = 0;
+        }
+
+        boolean shouldShowDock = appBarActive && !scrollHidden && !covered;
         float target = shouldShowDock ? 1f : 0f;
         if (dock.getTag() == null || (Float) dock.getTag() != target) {
             dock.setTag(target);
@@ -847,6 +861,54 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
             layoutCapsule();
         }
         updateLens();
+    }
+
+    /**
+     * True when something clickable (a bottom sheet, a popup panel, ...) is drawn above the app's
+     * own tab bar, i.e. the app itself would have let it cover its bar. The glass dock lives on
+     * top of everything, so without this it would swallow taps meant for the bottom of such sheets
+     * (e.g. "View profile" at the bottom of a group-member sheet).
+     */
+    private boolean isCoveredByOverlay(View anchor) {
+        if (decor == null || anchor == null) return false;
+        int[] a = new int[2];
+        anchor.getLocationOnScreen(a);
+        int ax = a[0] + anchor.getWidth() / 2;
+        int ay = a[1] + anchor.getHeight() / 2;
+        int[] o = new int[2];
+        decor.getLocationOnScreen(o);
+        int dx = o[0] + decor.getWidth() / 2;
+        int dy = o[1] + decor.getHeight() - navBottom() - dp(12) - dp(28);
+
+        View child = anchor;
+        while (child.getParent() instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) child.getParent();
+            int idx = g.indexOfChild(child);
+            for (int i = g.getChildCount() - 1; i > idx; i--) {
+                View s = g.getChildAt(i);
+                if (s == dock || s == null) continue;
+                if (interceptsAt(s, ax, ay, 0) && interceptsAt(s, dx, dy, 0)) return true;
+            }
+            if (g == decor) break;
+            child = g;
+        }
+        return false;
+    }
+
+    private boolean interceptsAt(View v, int x, int y, int depth) {
+        if (v == null || depth > 12 || v.getVisibility() != View.VISIBLE || v.getAlpha() < 0.05f) return false;
+        if (v.getWidth() <= 0 || v.getHeight() <= 0) return false;
+        int[] p = new int[2];
+        v.getLocationOnScreen(p);
+        if (x < p[0] || x >= p[0] + v.getWidth() || y < p[1] || y >= p[1] + v.getHeight()) return false;
+        if (v.isClickable() || v.isLongClickable()) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) {
+                if (interceptsAt(g.getChildAt(i), x, y, depth + 1)) return true;
+            }
+        }
+        return false;
     }
 
     private void hideDock() {
