@@ -1,3 +1,9 @@
+## [1.11.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.1...v1.11.2) (2026-12-14)
+
+### 🐛 Bug Fixes
+
+* **Zalo:** load full local message history and render media in long-press preview ([3282ecc](https://github.com/anhtuan1402/aqua-patches/commit/3282ecc377a6a47567646ec6cb55985e94ea4814))
+
 ## [1.11.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.0...v1.11.1) (2026-12-14)
 
 ### 🐛 Bug Fixes
