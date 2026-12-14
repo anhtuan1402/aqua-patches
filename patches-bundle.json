@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-14T14:01:00",
-  "description": "## [1.11.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.0...v1.11.1) (2026-12-14)\n\n### 🐛 Bug Fixes\n\n* **Zalo:** fix long-press chat preview bubble width, message text, and header extraction ([8cb79fc](https://github.com/anhtuan1402/aqua-patches/commit/8cb79fcb5ce9d4be0c8b15235fe740c3994eb2f5))",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.11.1/patches-1.11.1.mpp",
+  "created_at": "2026-12-14T14:42:22",
+  "description": "## [1.11.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.1...v1.11.2) (2026-12-14)\n\n### 🐛 Bug Fixes\n\n* **Zalo:** load full local message history and render media in long-press preview ([3282ecc](https://github.com/anhtuan1402/aqua-patches/commit/3282ecc377a6a47567646ec6cb55985e94ea4814))",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.11.2/patches-1.11.2.mpp",
   "signature_download_url": "",
-  "version": "1.11.1"
+  "version": "1.11.2"
 }
