@@ -1,3 +1,9 @@
+## [1.13.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.12.0...v1.13.0) (2026-12-14)
+
+### ✨ New Features
+
+* **Zalo:** host native ChatView inside long-press chat preview ([7eaacd6](https://github.com/anhtuan1402/aqua-patches/commit/7eaacd62135d56a5031f3c1fd8d1c1e3ec11cdc7))
+
 ## [1.12.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.2...v1.12.0) (2026-12-14)
 
 ### ✨ New Features
