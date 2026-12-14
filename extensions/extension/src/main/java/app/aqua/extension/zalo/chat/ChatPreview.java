@@ -18,7 +18,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -48,6 +50,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
@@ -56,8 +59,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -69,14 +74,16 @@ import app.aqua.extension.zalo.shared.ZaloEnv;
  * iPhone-style Peek & Pop chat preview on long press in Zalo's conversation list
  * (both Messages tab and Stranger Messages).
  *
- * Completely read-only: reads only from Zalo's in-memory message cache and local SQLite cache
- * without opening the conversation or triggering any seen/read/typing network events.
+ * Hosts Zalo's native ChatView inside the rounded Peek card for authentic media, stickers,
+ * files, voice, themes, and scrolling, while strictly blocking all read-receipt/unread
+ * mutations (falls back to the local SQLite/RAM bubble renderer if native hosting fails).
  */
 @SuppressWarnings("unused")
 public final class ChatPreview {
     private static final String TAG = "AquaZaloPreview";
     private static final int PREVIEW_CARD_TAG = 0x7E5A7401;
     private static final int BLUR_OVERLAY_TAG = 0x7E5A7402;
+    private static final int PREVIEW_CHAT_CONTAINER_ID = 0x7E5A7410;
     private static final int INITIAL_MESSAGES = 50;
     private static final int PAGE_STEP = 50;
     private static final int MAX_MESSAGES = 250;
@@ -86,6 +93,10 @@ public final class ChatPreview {
     private static final WeakHashMap<Object, WeakReference<View>> PREVIEW_CARDS =
         new WeakHashMap<>();
     private static final WeakHashMap<Object, WeakReference<View>> BLUR_OVERLAYS =
+        new WeakHashMap<>();
+    private static final Map<Object, PreviewSession> PREVIEW_CHATS =
+        Collections.synchronizedMap(new IdentityHashMap<>());
+    private static final WeakHashMap<Object, WeakReference<PreviewSession>> MENU_SESSIONS =
         new WeakHashMap<>();
 
     private static final ExecutorService MEDIA_EXECUTOR = Executors.newFixedThreadPool(3);
@@ -108,6 +119,34 @@ public final class ChatPreview {
     private static String scrimFieldName() { return ""; }
     private static String itemFieldName() { return ""; }
     private static String itemIdMethodName() { return ""; }
+    private static String itemProfileFieldName() { return ""; }
+    private static String childManagerMethodName() { return ""; }
+    private static String childManagerFieldName() { return ""; }
+    private static String viewManagerShowMethodName() { return ""; }
+    private static String viewManagerDestroyChildrenMethodName() { return ""; }
+    private static String chatViewClassName() { return ""; }
+    private static String chatBundleClassName() { return ""; }
+    private static String chatBundleBuildMethodName() { return ""; }
+    private static String chatBundleSetProfileMethodName() { return ""; }
+    private static String chatActionBarFieldName() { return ""; }
+    private static String chatInputBarFieldName() { return ""; }
+    private static String chatComposePanelFieldName() { return ""; }
+    private static String chatEditTextFieldName() { return ""; }
+    private static String chatViewPresenterFieldName() { return ""; }
+    private static String chatHolderFieldName() { return ""; }
+    private static String holderDrawerFieldName() { return ""; }
+    private static String holderRightDrawerFieldName() { return ""; }
+    private static String holderFrameFieldName() { return ""; }
+    private static String holderListFieldName() { return ""; }
+    private static String frameActionBarFieldName() { return ""; }
+    private static String frameInputBarFieldName() { return ""; }
+    private static String setEnableSwipeMethodName() { return ""; }
+    private static String setMultiSelectMethodName() { return ""; }
+    private static String swipeListenerChatFieldName() { return ""; }
+    private static String presenterViewFieldName() { return ""; }
+    private static String presenterConvHolderFieldName() { return ""; }
+    private static String convHolderActiveFieldName() { return ""; }
+    private static String presenterDecryptE2eeMethodName() { return ""; }
     private static String repoClassName() { return ""; }
     private static String repoCompanionFieldName() { return ""; }
     private static String repoGetterMethodName() { return ""; }
@@ -134,6 +173,88 @@ public final class ChatPreview {
     private static String msgRichThumbMethodName() { return ""; }
     private static String msgRichHrefMethodName() { return ""; }
     private static String msgMediaSizeMethodName() { return ""; }
+
+    // ---- Native ChatView Preview Guards & Lifecycle Hooks ----
+
+    public static boolean isPreviewChat(Object chatView) {
+        return chatView != null && PREVIEW_CHATS.containsKey(chatView);
+    }
+
+    public static boolean hasActivePreview() {
+        synchronized (PREVIEW_CHATS) {
+            return !PREVIEW_CHATS.isEmpty();
+        }
+    }
+
+    public static boolean isPreviewPresenter(Object presenter) {
+        if (presenter == null) return false;
+        String fieldName = presenterViewFieldName();
+        if (fieldName.isEmpty()) return false;
+        return isPreviewChat(readField(presenter, fieldName));
+    }
+
+    public static boolean isPreviewSwipeListener(Object listener) {
+        if (listener == null) return false;
+        String fieldName = swipeListenerChatFieldName();
+        if (fieldName.isEmpty()) return false;
+        return isPreviewChat(readField(listener, fieldName));
+    }
+
+    public static boolean isInsidePreviewHost(View view) {
+        if (view instanceof PreviewChatHostLayout) return true;
+        ViewParent cur = view != null ? view.getParent() : null;
+        while (cur != null) {
+            if (cur instanceof PreviewChatHostLayout) return true;
+            cur = cur.getParent();
+        }
+        return false;
+    }
+
+    public static void onPreviewChatViewCreated(Object chatView, View root) {
+        if (!isPreviewChat(chatView)) return;
+        clearConvActiveFlag(chatView);
+        hideChatChrome(chatView, root);
+        if (root != null) {
+            root.post(() -> {
+                if (isPreviewChat(chatView)) {
+                    clearConvActiveFlag(chatView);
+                    hideChatChrome(chatView, root);
+                }
+            });
+        }
+    }
+
+    public static void onPreviewChatResumed(Object chatView) {
+        PreviewSession session = chatView != null ? PREVIEW_CHATS.get(chatView) : null;
+        if (session == null || session.destroyed) return;
+        clearConvActiveFlag(chatView);
+        hideChatChrome(chatView, null);
+        String decryptMethod = presenterDecryptE2eeMethodName();
+        String presenterField = chatViewPresenterFieldName();
+        if (!decryptMethod.isEmpty() && !presenterField.isEmpty() && !TextUtils.isEmpty(session.ownerId)) {
+            Object presenter = readField(chatView, presenterField);
+            if (presenter != null) {
+                invokeStringMethod(presenter, decryptMethod, session.ownerId);
+            }
+        }
+        PreviewChatHostLayout host = session.hostRef.get();
+        if (host != null) {
+            host.post(() -> {
+                if (isPreviewChat(chatView)) {
+                    hideChatChrome(chatView, null);
+                }
+            });
+        }
+    }
+
+    public static void onPreviewChatDestroyed(Object chatView) {
+        if (chatView == null) return;
+        PreviewSession session = PREVIEW_CHATS.remove(chatView);
+        if (session != null) {
+            session.destroyed = true;
+        }
+        clearConvActiveFlag(chatView);
+    }
 
     // ---- Lifecycle hooks invoked from ConversationContextMenuView ----
 
@@ -168,9 +289,9 @@ public final class ChatPreview {
             // Extract display metadata from the already-bound cloned conversation row.
             RowInfo rowInfo = extractRowInfo(context, highlightView, item);
             String ownerId = extractOwnerId(item);
-            List<PreviewMessage> messages = loadCachedMessages(ownerId, vi);
 
             // Clean up any stale preview from a previous invocation on this instance.
+            destroyChildChatViews(menuView);
             removeExistingCard(rootGroup);
             clearBlur(menuView);
 
@@ -239,9 +360,11 @@ public final class ChatPreview {
             int blockTop = safeTop + Math.max(0, (safeHeight - totalBlockH) / 2);
             int cardTopMargin = Math.max(0, blockTop - padT);
 
-            // Build and attach the 24dp rounded iPhone Peek card.
-            LinearLayout previewCard = buildPreviewCard(
-                context, ownerId, rowInfo, messages, dark, vi, cardWidth, cardHeight
+            // Build and attach the 24dp rounded iPhone Peek card FIRST so rootGroup.findViewById
+            // resolves PREVIEW_CHAT_CONTAINER_ID when hosting Zalo's native ChatView.
+            FrameLayout chatArea = new FrameLayout(context);
+            LinearLayout previewCard = buildPreviewCardShell(
+                context, rowInfo, dark, vi, chatArea
             );
             previewCard.setTag(PREVIEW_CARD_TAG);
             FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(cardWidth, cardHeight);
@@ -258,6 +381,44 @@ public final class ChatPreview {
                 rootGroup.addView(previewCard, cardLp);
             }
             PREVIEW_CARDS.put(menuView, new WeakReference<>(previewCard));
+
+            PreviewChatHostLayout nativeHost = new PreviewChatHostLayout(context);
+            nativeHost.setId(PREVIEW_CHAT_CONTAINER_ID);
+            chatArea.addView(nativeHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+
+            final boolean[] fallbackApplied = new boolean[1];
+            Runnable activateFallback = () -> {
+                if (fallbackApplied[0] || !chatArea.isAttachedToWindow()) return;
+                fallbackApplied[0] = true;
+                destroyChildChatViews(menuView);
+                chatArea.removeView(nativeHost);
+                List<PreviewMessage> messages = loadCachedMessages(ownerId, vi);
+                populateFallbackChatArea(
+                    context, chatArea, ownerId, rowInfo, messages, dark, vi, cardWidth
+                );
+            };
+
+            boolean nativeHosted = tryHostNativeChatView(menuView, ownerId, item, nativeHost);
+            if (!nativeHosted) {
+                fallbackApplied[0] = true;
+                chatArea.removeView(nativeHost);
+                List<PreviewMessage> messages = loadCachedMessages(ownerId, vi);
+                populateFallbackChatArea(
+                    context, chatArea, ownerId, rowInfo, messages, dark, vi, cardWidth
+                );
+            } else {
+                // Safety net: if Zalo's view manager silently skips attaching ChatView, fall back cleanly.
+                nativeHost.postDelayed(() -> {
+                    if (!fallbackApplied[0]
+                        && nativeHost.isAttachedToWindow()
+                        && nativeHost.getChildCount() == 0) {
+                        Log.w(TAG, "Native ChatView did not attach in time; using fallback preview");
+                        activateFallback.run();
+                    }
+                }, 320L);
+            }
 
             // Position & style Zalo's native action popover directly beneath the preview card.
             styleAndPositionPopover(
@@ -319,6 +480,7 @@ public final class ChatPreview {
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "Failed to render chat preview; falling back to default menu", t);
+            destroyChildChatViews(menuView);
             clearBlur(menuView);
             return false;
         }
@@ -339,27 +501,230 @@ public final class ChatPreview {
                 .setDuration(160L)
                 .setInterpolator(new DecelerateInterpolator(1.6f))
                 .start();
+            card.postDelayed(() -> destroyChildChatViews(menuView), 170L);
+        } else {
+            destroyChildChatViews(menuView);
         }
     }
 
-    /** Called in ConversationContextMenuView destroy to guarantee blur cleanup. */
+    /** Called in ConversationContextMenuView destroy to guarantee blur & ChatView cleanup. */
     public static void onDestroyPreview(Object menuView) {
         if (menuView == null) return;
         clearBlur(menuView);
         PREVIEW_CARDS.remove(menuView);
+        destroyChildChatViews(menuView);
+    }
+
+    // ---- Native ChatView Hosting & Chrome Suppression ----
+
+    private static boolean tryHostNativeChatView(
+        Object menuView,
+        String ownerId,
+        Object item,
+        PreviewChatHostLayout host
+    ) {
+        if (menuView == null || TextUtils.isEmpty(ownerId)) return false;
+        String childMgrMethod = childManagerMethodName();
+        String showMethod = viewManagerShowMethodName();
+        String chatClsName = chatViewClassName();
+        String bundleClsName = chatBundleClassName();
+        String bundleBuildMethod = chatBundleBuildMethodName();
+        if (childMgrMethod.isEmpty() || showMethod.isEmpty() || chatClsName.isEmpty()
+            || bundleClsName.isEmpty() || bundleBuildMethod.isEmpty()) {
+            return false;
+        }
+
+        Object chatView = null;
+        try {
+            Method getChildMgr = findNoArgMethod(menuView.getClass(), childMgrMethod);
+            if (getChildMgr == null) return false;
+            Object childMgr = getChildMgr.invoke(menuView);
+            if (childMgr == null) return false;
+
+            Method showFn = findMethodByNameAndArity(childMgr.getClass(), showMethod, 7);
+            if (showFn == null) return false;
+
+            Class<?> bundleCls = Class.forName(bundleClsName);
+            Constructor<?> bundleCtor = bundleCls.getConstructor(String.class);
+            Object bundleBuilder = bundleCtor.newInstance(ownerId);
+
+            Object profile = !itemProfileFieldName().isEmpty()
+                ? readField(item, itemProfileFieldName())
+                : null;
+            if (profile == null) {
+                profile = findProfileObject(item, 0);
+            }
+            String setProfileMethod = chatBundleSetProfileMethodName();
+            if (profile != null && !setProfileMethod.isEmpty()) {
+                Method sp = findMethodByNameAndArity(bundleCls, setProfileMethod, 1);
+                if (sp != null) sp.invoke(bundleBuilder, profile);
+            }
+
+            Method buildFn = findNoArgMethod(bundleCls, bundleBuildMethod);
+            if (buildFn == null) return false;
+            Object argsObj = buildFn.invoke(bundleBuilder);
+            if (!(argsObj instanceof Bundle)) return false;
+            Bundle args = (Bundle) argsObj;
+            args.putBoolean("EXTRA_OPEN_KEYBOARD", false);
+            args.putBoolean("aqua_preview_mode", true);
+
+            Class<?> chatViewCls = Class.forName(chatClsName);
+            Constructor<?> chatCtor = chatViewCls.getDeclaredConstructor();
+            chatCtor.setAccessible(true);
+            chatView = chatCtor.newInstance();
+
+            PreviewSession session = new PreviewSession(menuView, chatView, ownerId, host);
+            PREVIEW_CHATS.put(chatView, session);
+            MENU_SESSIONS.put(menuView, new WeakReference<>(session));
+
+            showFn.invoke(
+                childMgr,
+                PREVIEW_CHAT_CONTAINER_ID,
+                chatView,
+                args,
+                0,
+                "AQUA_PREVIEW_CHAT",
+                0,
+                false
+            );
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to host native ChatView; falling back", t);
+            if (chatView != null) {
+                PREVIEW_CHATS.remove(chatView);
+            }
+            MENU_SESSIONS.remove(menuView);
+            return false;
+        }
+    }
+
+    private static void destroyChildChatViews(Object menuView) {
+        if (menuView == null) return;
+        WeakReference<PreviewSession> ref = MENU_SESSIONS.remove(menuView);
+        PreviewSession session = ref != null ? ref.get() : null;
+        if (session != null) {
+            session.destroyed = true;
+            PREVIEW_CHATS.remove(session.chatView);
+            clearConvActiveFlag(session.chatView);
+        }
+        String mgrField = childManagerFieldName();
+        String destroyFn = viewManagerDestroyChildrenMethodName();
+        if (mgrField.isEmpty() || destroyFn.isEmpty()) return;
+        try {
+            Object childMgr = readField(menuView, mgrField);
+            if (childMgr != null) {
+                Method m = findMethodByNameAndArity(childMgr.getClass(), destroyFn, 2);
+                if (m != null) {
+                    m.invoke(childMgr, 0, false);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Error destroying preview child ChatView", t);
+        }
+    }
+
+    private static void clearConvActiveFlag(Object chatView) {
+        if (chatView == null) return;
+        String presenterField = chatViewPresenterFieldName();
+        String holderField = presenterConvHolderFieldName();
+        String activeField = convHolderActiveFieldName();
+        if (presenterField.isEmpty() || holderField.isEmpty() || activeField.isEmpty()) return;
+        try {
+            Object presenter = readField(chatView, presenterField);
+            if (presenter == null) return;
+            Object convHolder = readField(presenter, holderField);
+            if (convHolder == null) return;
+            writeBooleanField(convHolder, activeField, false);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void hideChatChrome(Object chatView, View root) {
+        if (chatView == null) return;
+        try {
+            hideViewGone(asView(readField(chatView, chatActionBarFieldName())));
+            hideViewGone(asView(readField(chatView, chatInputBarFieldName())));
+            hideViewGone(asView(readField(chatView, chatComposePanelFieldName())));
+
+            View editText = asView(readField(chatView, chatEditTextFieldName()));
+            if (editText != null) {
+                editText.setVisibility(View.GONE);
+                editText.setEnabled(false);
+                editText.setFocusable(false);
+                editText.setFocusableInTouchMode(false);
+                editText.clearFocus();
+            }
+
+            Object holder = readField(chatView, chatHolderFieldName());
+            if (holder != null) {
+                hideViewGone(asView(readField(holder, holderRightDrawerFieldName())));
+
+                View drawer = asView(readField(holder, holderDrawerFieldName()));
+                if (drawer != null) {
+                    Method lock = findMethodByNameAndArity(drawer.getClass(), "setDrawerLockMode", 1);
+                    if (lock != null && lock.getParameterTypes()[0] == int.class) {
+                        try {
+                            lock.invoke(drawer, 1);
+                        } catch (Throwable ignored) { }
+                    }
+                }
+
+                View frame = asView(readField(holder, holderFrameFieldName()));
+                if (frame != null) {
+                    hideViewGone(asView(readField(frame, frameActionBarFieldName())));
+                    hideViewGone(asView(readField(frame, frameInputBarFieldName())));
+                    frame.setPadding(frame.getPaddingLeft(), 0, frame.getPaddingRight(), 0);
+                }
+
+                View listView = asView(readField(holder, holderListFieldName()));
+                if (listView != null) {
+                    invokeBooleanMethod(listView, setEnableSwipeMethodName(), false);
+                    invokeBooleanMethod(listView, setMultiSelectMethodName(), false);
+                    listView.setVerticalScrollBarEnabled(true);
+                    listView.setScrollbarFadingEnabled(true);
+                    if (listView.getPaddingTop() != 0 || listView.getPaddingBottom() != 0) {
+                        listView.setPadding(
+                            listView.getPaddingLeft(), 0, listView.getPaddingRight(), 0
+                        );
+                    }
+                    if (listView instanceof ViewGroup) {
+                        ((ViewGroup) listView).setClipToPadding(true);
+                    }
+                    if (!Boolean.TRUE.equals(listView.getTag(PREVIEW_CHAT_CONTAINER_ID))) {
+                        listView.setTag(PREVIEW_CHAT_CONTAINER_ID, Boolean.TRUE);
+                        listView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                            if (v.getPaddingTop() != 0 || v.getPaddingBottom() != 0) {
+                                v.setPadding(v.getPaddingLeft(), 0, v.getPaddingRight(), 0);
+                            }
+                            if (isPreviewChat(chatView)) {
+                                hideViewGone(asView(readField(chatView, chatActionBarFieldName())));
+                                hideViewGone(asView(readField(chatView, chatInputBarFieldName())));
+                                hideViewGone(asView(readField(chatView, chatComposePanelFieldName())));
+                            }
+                        });
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "hideChatChrome partial failure", t);
+        }
+    }
+
+    private static void hideViewGone(View v) {
+        if (v == null) return;
+        if (v.getVisibility() != View.GONE) {
+            v.setVisibility(View.GONE);
+        }
+        v.setAlpha(0f);
     }
 
     // ---- Preview Card Construction ----
 
-    private static LinearLayout buildPreviewCard(
+    private static LinearLayout buildPreviewCardShell(
         Context context,
-        String ownerId,
         RowInfo rowInfo,
-        List<PreviewMessage> messages,
         boolean dark,
         boolean vi,
-        int cardWidth,
-        int cardHeight
+        FrameLayout chatArea
     ) {
         int cardBg = dark ? 0xFF1C1E22 : 0xFFF7F9FC;
         int headerBg = dark ? 0xFF23262C : 0xFFFFFFFF;
@@ -442,10 +807,23 @@ public final class ChatPreview {
             ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 1) / 2)
         ));
 
-        // Scrollable chat transcript viewport + floating jump-to-bottom pill
-        FrameLayout chatArea = new FrameLayout(context);
         chatArea.setBackgroundColor(chatBg);
+        card.addView(chatArea, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ));
+        return card;
+    }
 
+    private static void populateFallbackChatArea(
+        Context context,
+        FrameLayout chatArea,
+        String ownerId,
+        RowInfo rowInfo,
+        List<PreviewMessage> messages,
+        boolean dark,
+        boolean vi,
+        int cardWidth
+    ) {
         PreviewScrollView scrollView = new PreviewScrollView(context);
         scrollView.setFillViewport(true);
         scrollView.setVerticalScrollBarEnabled(true);
@@ -500,10 +878,6 @@ public final class ChatPreview {
         btnLp.setMargins(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10));
         chatArea.addView(jumpBottomBtn, btnLp);
 
-        card.addView(chatArea, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ));
-
         jumpBottomBtn.setOnClickListener(v -> {
             int maxScroll = Math.max(0, msgContainer.getHeight() - scrollView.getHeight());
             scrollView.smoothScrollTo(0, maxScroll);
@@ -531,7 +905,6 @@ public final class ChatPreview {
                 context, scrollView, msgContainer, jumpBottomBtn, session, INITIAL_MESSAGES, true
             );
         }
-        return card;
     }
 
     private static void loadHistoryBatchAsync(
@@ -1260,11 +1633,12 @@ public final class ChatPreview {
 
         targetView.setTag(cacheKey);
         targetView.setAlpha(0f);
+        Context appContext = targetView.getContext().getApplicationContext();
         WeakReference<ImageView> ivRef = new WeakReference<>(targetView);
         WeakReference<View> phRef = new WeakReference<>(placeholderView);
 
         MEDIA_EXECUTOR.execute(() -> {
-            Bitmap bmp = resolveMediaBitmap(msg, reqW, reqH);
+            Bitmap bmp = resolveMediaBitmap(appContext, msg, reqW, reqH);
             if (bmp == null || bmp.isRecycled()) return;
             MEDIA_BITMAP_CACHE.put(cacheKey, bmp);
 
@@ -1280,17 +1654,17 @@ public final class ChatPreview {
         });
     }
 
-    private static Bitmap resolveMediaBitmap(PreviewMessage msg, int reqW, int reqH) {
-        // 1. Check already-resolved local file paths first (instant, works offline & E2EE).
+    private static Bitmap resolveMediaBitmap(Context context, PreviewMessage msg, int reqW, int reqH) {
+        // 1. Check already-resolved local file paths & content:// URIs first.
         for (String path : msg.localCandidates) {
-            Bitmap bmp = decodeLocalBitmap(path, reqW, reqH);
+            Bitmap bmp = decodeLocalBitmap(context, path, reqW, reqH);
             if (bmp != null) return bmp;
         }
 
         // 2. Ask Zalo's Y0() / c2() off the main thread (queries /zalo/img_manager/temporary/ cache).
         if (msg.rawMsgObj != null) {
             String y0 = invokeNoArgString(msg.rawMsgObj, msgThumbPathMethodName());
-            Bitmap bmp = decodeLocalBitmap(y0, reqW, reqH);
+            Bitmap bmp = decodeLocalBitmap(context, y0, reqW, reqH);
             if (bmp != null) return bmp;
 
             String c2 = invokeNoArgString(msg.rawMsgObj, msgAltThumbMethodName());
@@ -1299,7 +1673,7 @@ public final class ChatPreview {
                     Bitmap net = downloadBitmap(c2, reqW, reqH);
                     if (net != null) return net;
                 } else {
-                    Bitmap loc = decodeLocalBitmap(c2, reqW, reqH);
+                    Bitmap loc = decodeLocalBitmap(context, c2, reqW, reqH);
                     if (loc != null) return loc;
                 }
             }
@@ -1313,9 +1687,27 @@ public final class ChatPreview {
         return null;
     }
 
-    private static Bitmap decodeLocalBitmap(String path, int reqW, int reqH) {
+    private static Bitmap decodeLocalBitmap(Context context, String path, int reqW, int reqH) {
         if (TextUtils.isEmpty(path)) return null;
         try {
+            if (path.startsWith("content://") && context != null) {
+                Uri uri = Uri.parse(path);
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inJustDecodeBounds = true;
+                try (InputStream is = context.getContentResolver().openInputStream(uri)) {
+                    if (is == null) return null;
+                    BitmapFactory.decodeStream(is, null, opts);
+                }
+                if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
+                opts.inSampleSize = computeSampleSize(opts.outWidth, opts.outHeight, reqW, reqH);
+                opts.inJustDecodeBounds = false;
+                opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                try (InputStream is = context.getContentResolver().openInputStream(uri)) {
+                    if (is == null) return null;
+                    return BitmapFactory.decodeStream(is, null, opts);
+                }
+            }
+
             String cleanPath = path.startsWith("file://") ? path.substring(7) : path;
             File f = new File(cleanPath);
             if (!f.exists() || !f.isFile() || f.length() <= 0) return null;
@@ -1767,18 +2159,25 @@ public final class ChatPreview {
     }
 
     private static String resolveDisplayCaption(Object msgObj, String textField, String attachTitle) {
-        if (!TextUtils.isEmpty(attachTitle) && !looksLikeJson(attachTitle) && !isNumericSentinel(attachTitle)) {
+        if (!TextUtils.isEmpty(attachTitle) && !looksLikeJson(attachTitle)
+            && !isNumericSentinel(attachTitle) && !isUriString(attachTitle)) {
             return attachTitle;
         }
         String display = invokeDisplayMethod(msgObj);
-        if (!TextUtils.isEmpty(display) && !looksLikeJson(display) && !isNumericSentinel(display)) {
+        if (!TextUtils.isEmpty(display) && !looksLikeJson(display)
+            && !isNumericSentinel(display) && !isUriString(display)) {
             return display;
         }
         String raw = trimOrNull(asString(readField(msgObj, textField)));
-        if (!TextUtils.isEmpty(raw) && !looksLikeJson(raw) && !isNumericSentinel(raw)) {
+        if (!TextUtils.isEmpty(raw) && !looksLikeJson(raw)
+            && !isNumericSentinel(raw) && !isUriString(raw)) {
             return raw;
         }
         return null;
+    }
+
+    private static boolean isUriString(String s) {
+        return s != null && (s.startsWith("content://") || s.startsWith("file://"));
     }
 
     private static String invokeDisplayMethod(Object msgObj) {
@@ -1810,7 +2209,7 @@ public final class ChatPreview {
         boolean vi
     ) {
         String display = invokeDisplayMethod(msgObj);
-        if (!TextUtils.isEmpty(display) && !looksLikeJson(display)) return display;
+        if (!TextUtils.isEmpty(display) && !looksLikeJson(display) && !isUriString(display)) return display;
 
         String raw = trimOrNull(asString(readField(msgObj, textField)));
         String json = looksLikeJson(display) ? display : (looksLikeJson(raw) ? raw : null);
@@ -1818,14 +2217,14 @@ public final class ChatPreview {
             String fromJson = describeJson(json, vi);
             if (!TextUtils.isEmpty(fromJson)) return fromJson;
         }
-        if (!TextUtils.isEmpty(attachCaption) && !looksLikeJson(attachCaption)) {
+        if (!TextUtils.isEmpty(attachCaption) && !looksLikeJson(attachCaption) && !isUriString(attachCaption)) {
             String prefix = typePrefixForCaption(msgType, vi);
             return prefix != null ? prefix + attachCaption : attachCaption;
         }
-        if (!TextUtils.isEmpty(raw) && (msgType <= 0 || !isNumericSentinel(raw))) {
+        if (!TextUtils.isEmpty(raw) && !isUriString(raw) && (msgType <= 0 || !isNumericSentinel(raw))) {
             return raw;
         }
-        if (!TextUtils.isEmpty(display)) return display;
+        if (!TextUtils.isEmpty(display) && !isUriString(display)) return display;
         return fallbackLabelForType(msgType, vi);
     }
 
@@ -2565,6 +2964,152 @@ public final class ChatPreview {
             }
         }
         return null;
+    }
+
+    private static Method findMethodByNameAndArity(Class<?> cls, String name, int paramCount) {
+        if (cls == null || name == null || name.isEmpty()) return null;
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            for (Method m : cur.getDeclaredMethods()) {
+                if (m.getName().equals(name) && m.getParameterTypes().length == paramCount) {
+                    m.setAccessible(true);
+                    return m;
+                }
+            }
+            cur = cur.getSuperclass();
+        }
+        return null;
+    }
+
+    private static void invokeBooleanMethod(Object target, String name, boolean value) {
+        if (target == null || name == null || name.isEmpty()) return;
+        Class<?> cur = target.getClass();
+        while (cur != null && cur != Object.class) {
+            try {
+                Method m = cur.getDeclaredMethod(name, boolean.class);
+                m.setAccessible(true);
+                m.invoke(target, value);
+                return;
+            } catch (NoSuchMethodException ignored) {
+                cur = cur.getSuperclass();
+            } catch (Throwable ignored) {
+                return;
+            }
+        }
+    }
+
+    private static void invokeStringMethod(Object target, String name, String value) {
+        if (target == null || name == null || name.isEmpty()) return;
+        Class<?> cur = target.getClass();
+        while (cur != null && cur != Object.class) {
+            try {
+                Method m = cur.getDeclaredMethod(name, String.class);
+                m.setAccessible(true);
+                m.invoke(target, value);
+                return;
+            } catch (NoSuchMethodException ignored) {
+                cur = cur.getSuperclass();
+            } catch (Throwable ignored) {
+                return;
+            }
+        }
+    }
+
+    private static void writeBooleanField(Object target, String name, boolean value) {
+        if (target == null || name == null || name.isEmpty()) return;
+        Class<?> cur = target.getClass();
+        while (cur != null && cur != Object.class) {
+            try {
+                Field f = cur.getDeclaredField(name);
+                f.setAccessible(true);
+                f.setBoolean(target, value);
+                return;
+            } catch (NoSuchFieldException ignored) {
+                cur = cur.getSuperclass();
+            } catch (Throwable ignored) {
+                return;
+            }
+        }
+    }
+
+    private static final class PreviewSession {
+        final Object menuView;
+        final Object chatView;
+        final String ownerId;
+        final WeakReference<PreviewChatHostLayout> hostRef;
+        volatile boolean destroyed;
+
+        PreviewSession(Object menuView, Object chatView, String ownerId, PreviewChatHostLayout host) {
+            this.menuView = menuView;
+            this.chatView = chatView;
+            this.ownerId = ownerId;
+            this.hostRef = new WeakReference<>(host);
+        }
+    }
+
+    /**
+     * Container hosting Zalo's native ChatView inside the Peek card.
+     * Consumes window insets so ChatFrameLayout doesn't add Activity status/nav bar padding,
+     * lets vertical scroll/fling pass smoothly to SwipeItemListView, and intercepts taps or
+     * horizontal swipe gestures so nothing launches viewers, replies, or drawers.
+     */
+    private static final class PreviewChatHostLayout extends FrameLayout {
+        private final int touchSlop;
+        private float downX;
+        private float downY;
+        private boolean scrolling;
+
+        PreviewChatHostLayout(Context context) {
+            super(context);
+            this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+            setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
+
+        @Override
+        public WindowInsets dispatchApplyWindowInsets(WindowInsets insets) {
+            return insets;
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downX = ev.getX();
+                downY = ev.getY();
+                scrolling = false;
+                ViewParent p = getParent();
+                if (p != null) p.requestDisallowInterceptTouchEvent(true);
+                return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = Math.abs(ev.getX() - downX);
+                float dy = Math.abs(ev.getY() - downY);
+                if (dy > touchSlop && dy >= dx) {
+                    scrolling = true;
+                    ViewParent p = getParent();
+                    if (p != null) p.requestDisallowInterceptTouchEvent(true);
+                    return false;
+                }
+                return dx > touchSlop && dx > dy * 1.25f;
+            }
+            if (action == MotionEvent.ACTION_UP && !scrolling) {
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP && !scrolling) {
+                performClick();
+            }
+            return true;
+        }
+
+        @Override
+        public boolean performClick() {
+            return super.performClick();
+        }
     }
 
     private enum MediaKind {

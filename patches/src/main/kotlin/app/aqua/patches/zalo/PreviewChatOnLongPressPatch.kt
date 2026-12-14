@@ -4,20 +4,57 @@ import app.aqua.patches.shared.Constants.COMPATIBILITY_ZALO
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstructions
+import app.morphe.patcher.fieldAccess
+import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 private const val CONTEXT_MENU_VIEW =
     "Lcom/zing/zalo/ui/chat/contextmenu/ConversationContextMenuView;"
 private const val POPOVER_VIEW =
     "Lcom/zing/zalo/zdesign/component/popover/PopoverView;"
+private const val CHAT_VIEW =
+    "Lcom/zing/zalo/ui/chat/ChatView;"
+private const val ZALO_VIEW_NEW_ACTION_BAR =
+    "Lcom/zing/zalo/ui/zviews/ZaloViewNewActionBar;"
+private const val COMMON_ZALOVIEW =
+    "Lcom/zing/zalo/ui/zviews/CommonZaloview;"
+private const val SLIDABLE_ZALO_VIEW =
+    "Lcom/zing/zalo/ui/zviews/SlidableZaloView;"
+private const val ZALO_VIEW_MANAGER =
+    "Lcom/zing/zalo/zview/b;"
+private const val ZDS_ACTION_BAR =
+    "Lcom/zing/zalo/zdesign/component/header/ZdsActionBar;"
+private const val CHAT_INPUT_BAR =
+    "Lcom/zing/zalo/ui/chat/widget/inputbar/ChatInputBar;"
+private const val CHAT_COMPOSE_PANEL =
+    "Lcom/zing/zalo/ui/widget/ChatComposePanelNew;"
+private const val ACTION_EDIT_TEXT =
+    "Lcom/zing/zalo/uicontrol/ActionEditText;"
+private const val ZALO_DRAWER_LAYOUT =
+    "Lcom/zing/zalo/uicontrol/drawer/ZaloDrawerLayout;"
+private const val CHAT_FRAME_LAYOUT =
+    "Lcom/zing/zalo/ui/chat/ChatFrameLayout;"
+private const val SWIPE_ITEM_LIST_VIEW =
+    "Lcom/zing/zalo/ui/widget/recyclerview/SwipeItemListView;"
+private const val TOUCH_LIST_VIEW =
+    "Lcom/zing/zalo/ui/widget/recyclerview/TouchListView;"
+private const val REQUEST_PACKET_CLASS =
+    "Lcom/zing/zalocore/connection/socket/RequestPacket;"
+private const val CONTACT_PROFILE =
+    "Lcom/zing/zalo/control/ContactProfile;"
+private const val CONVERSATION_CLASS =
+    "Lcom/zing/zalo/data/chat/model/tabmessage/Conversation;"
 
 // Static enter animation helper on ConversationContextMenuView (e.g. P6(ConversationContextMenuView, boolean)V).
 private object ContextMenuEnterFingerprint : Fingerprint(
@@ -42,6 +79,29 @@ private object ContextMenuExitFingerprint : Fingerprint(
         string("viewBinding"),
         string("highLightView"),
         string("popOverView"),
+    ),
+)
+
+// ChatView Launch Bundle builder (e.g. Lqr4;->a()Landroid/os/Bundle;).
+private object ChatBundleBuilderFingerprint : Fingerprint(
+    returnType = "Landroid/os/Bundle;",
+    parameters = emptyList(),
+    filters = listOf(
+        string("extra_chat_profile_uid"),
+        string("extra_chat_profile_dpn"),
+        string("extra_chat_profile_avt"),
+    ),
+)
+
+// Seen ACK network sender (e.g. Lj4w;->e(Ljava/util/List;ZIILmjn;)V).
+private object PreviewSeenAckFingerprint : Fingerprint(
+    returnType = "V",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    filters = listOf(
+        string("seen"),
+        string("data"),
+        fieldAccess(opcode = Opcode.IPUT_SHORT, definingClass = REQUEST_PACKET_CLASS, name = "g"),
+        fieldAccess(opcode = Opcode.IPUT_BYTE, definingClass = REQUEST_PACKET_CLASS, name = "h"),
     ),
 )
 
@@ -133,7 +193,7 @@ val previewChatOnLongPressPatch = patch(
             "Could not resolve viewBinding/scrim fields on $CONTEXT_MENU_VIEW"
         }
 
-        // Resolve item model field (e.g. E1: Lxeq;) & its ownerId getter method (e.g. e()String).
+        // Resolve item model field (e.g. E1: Lxeq;) & its ownerId / ContactProfile fields.
         val bindAbstract = menuClass.methods.first {
             (it.accessFlags and AccessFlags.ABSTRACT.value) != 0 &&
                 it.returnType == "V" &&
@@ -142,6 +202,10 @@ val previewChatOnLongPressPatch = patch(
         }
         val itemType = bindAbstract.parameterTypes[1].toString()
         val itemField = menuClass.instanceFields.single { it.type == itemType }.name
+        val itemClass = classDefBy(itemType)
+        val itemProfileField = itemClass.instanceFields
+            .firstOrNull { it.type == CONTACT_PROFILE }
+            ?.name.orEmpty()
 
         var itemIdMethod = ""
         for (m in menuClass.methods) {
@@ -161,7 +225,475 @@ val previewChatOnLongPressPatch = patch(
             if (itemIdMethod.isNotEmpty()) break
         }
 
-        // Resolve optional read-only message repository + ChatContent fields (best-effort; falls back cleanly).
+        // ---- Resolve Native ChatView Hosting Symbols & Child ViewManager ----
+        val zaloViewBaseDesc = classDefBy(ZALO_VIEW_NEW_ACTION_BAR).superclass!!
+        val zaloViewBaseClass = classDefBy(zaloViewBaseDesc)
+        val childManagerMethod = zaloViewBaseClass.methods.single { m ->
+            m.returnType == ZALO_VIEW_MANAGER &&
+                m.parameterTypes.isEmpty() &&
+                m.implementation?.instructions?.any {
+                    it.opcode == Opcode.NEW_INSTANCE &&
+                        ((it as ReferenceInstruction).reference as TypeReference).type == ZALO_VIEW_MANAGER
+                } == true
+        }
+        val childManagerField = childManagerMethod.implementation!!.instructions
+            .filter { it.opcode == Opcode.IPUT_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .single { it.definingClass == zaloViewBaseDesc && it.type == ZALO_VIEW_MANAGER }
+            .name
+
+        val viewManagerClass = classDefBy(ZALO_VIEW_MANAGER)
+        val viewManagerShowMethod = viewManagerClass.methods.single { m ->
+            m.returnType == zaloViewBaseDesc &&
+                m.parameterTypes.map { it.toString() } == listOf(
+                    "I",
+                    zaloViewBaseDesc,
+                    "Landroid/os/Bundle;",
+                    "I",
+                    "Ljava/lang/String;",
+                    "I",
+                    "Z",
+                )
+        }
+        val viewManagerDestroyChildrenMethod = viewManagerClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("I", "Z")
+        }
+
+        var chatBundleClass = ""
+        var chatBundleBuildMethod = ""
+        var chatBundleSetProfileMethod = ""
+        ChatBundleBuilderFingerprint.matchAll(1..1).single().let { bundleMatch ->
+            val bundleClass = bundleMatch.classDef
+            chatBundleClass = descriptorToBinaryName(bundleClass.type)
+            chatBundleBuildMethod = bundleMatch.method.name
+            chatBundleSetProfileMethod = bundleClass.methods.single { m ->
+                m.returnType == "V" &&
+                    m.parameterTypes.map { it.toString() } == listOf(CONTACT_PROFILE)
+            }.name
+        }
+
+        // ---- Resolve ChatView Methods, Chrome Fields, and Child View Hierarchy ----
+        val chatViewClass = mutableClassDefBy(CHAT_VIEW)
+        val chatViewPresenterField = chatViewClass.instanceFields.single { f ->
+            f.type.startsWith("L") &&
+                !f.type.startsWith("Landroid/") &&
+                !f.type.startsWith("Landroidx/") &&
+                !f.type.startsWith("Ljava/") &&
+                !f.type.startsWith("Lcom/zing/") &&
+                !f.type.startsWith("Lkotlin/") &&
+                !f.type.startsWith("Lkotlinx/") &&
+                !f.type.startsWith("Lorg/") &&
+                classDefBy(f.type).methods.any { m ->
+                    m.returnType == "V" &&
+                        m.parameterTypes.isEmpty() &&
+                        m.implementation?.instructions?.any { insn ->
+                            insn.opcode == Opcode.INVOKE_VIRTUAL &&
+                                ((insn as ReferenceInstruction).reference as MethodReference).let { mr ->
+                                    mr.definingClass == COMMON_ZALOVIEW &&
+                                        mr.parameterTypes.isEmpty() &&
+                                        mr.returnType == "Z"
+                                }
+                        } == true
+                }
+        }
+        val presenterDesc = chatViewPresenterField.type
+        val presenterClass = mutableClassDefBy(presenterDesc)
+        val presenterBaseDesc = presenterClass.superclass!!
+        val presenterViewField = classDefBy(presenterBaseDesc).instanceFields
+            .first { it.type.startsWith("L") && !it.type.startsWith("Ljava/") && !it.type.startsWith("Landroid/") }
+            .name
+
+        val chatActionBarField = classDefBy(ZALO_VIEW_NEW_ACTION_BAR).instanceFields
+            .single { it.type == ZDS_ACTION_BAR }.name
+        val chatInputBarField = chatViewClass.instanceFields
+            .single { it.type == CHAT_INPUT_BAR }.name
+        val chatComposePanelField = chatViewClass.instanceFields
+            .single { it.type == CHAT_COMPOSE_PANEL }.name
+        val chatEditTextField = chatViewClass.instanceFields
+            .single { it.type == ACTION_EDIT_TEXT }.name
+
+        val chatCreateViewMethod = chatViewClass.methods.single { m ->
+            m.returnType == "Landroid/view/View;" &&
+                m.parameterTypes.map { it.toString() } == listOf(
+                    "Landroid/view/LayoutInflater;",
+                    "Landroid/view/ViewGroup;",
+                    "Landroid/os/Bundle;",
+                )
+        }
+        val chatViewCreatedMethod = chatViewClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf(
+                    "Landroid/view/View;",
+                    "Landroid/os/Bundle;",
+                )
+        }
+        val chatResumeMethod = chatViewClass.methods.single { m ->
+            if (m.returnType != "V" || m.parameterTypes.isNotEmpty()) return@single false
+            val insns = m.implementation?.instructions?.toList() ?: return@single false
+            var hasSuper = false
+            var hasTag = false
+            var hasId = false
+            for (insn in insns) {
+                if (insn.opcode == Opcode.INVOKE_SUPER) {
+                    val mr = (insn as ReferenceInstruction).reference as MethodReference
+                    if (mr.definingClass == COMMON_ZALOVIEW && mr.name == m.name) hasSuper = true
+                } else if (insn.opcode == Opcode.CONST_STRING || insn.opcode == Opcode.CONST_STRING_JUMBO) {
+                    val s = ((insn as ReferenceInstruction).reference as StringReference).string
+                    if (s == "ChatPresenter") hasTag = true
+                    if (s == "10000008") hasId = true
+                }
+            }
+            hasSuper && hasTag && hasId
+        }
+        val chatScrollReadyMethod = chatViewClass.methods.single { m ->
+            if (m.returnType != "V" || m.parameterTypes.isNotEmpty()) return@single false
+            val insns = m.implementation?.instructions?.toList() ?: return@single false
+            if (insns.size > 25) return@single false
+            val hasStr = insns.any {
+                (it.opcode == Opcode.CONST_STRING || it.opcode == Opcode.CONST_STRING_JUMBO) &&
+                    ((it as ReferenceInstruction).reference as StringReference).string == "ChatView"
+            }
+            val hasPostDelayed = insns.any {
+                it.opcode == Opcode.INVOKE_VIRTUAL &&
+                    ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                        mr.definingClass == "Landroid/os/Handler;" && mr.name == "postDelayed"
+                    }
+            }
+            hasStr && hasPostDelayed
+        }
+        val chatDestroyMethod = chatViewClass.methods.single { m ->
+            if (m.returnType != "V" || m.parameterTypes.isNotEmpty()) return@single false
+            val insns = m.implementation?.instructions?.toList() ?: return@single false
+            val callsSuper = insns.any {
+                it.opcode == Opcode.INVOKE_SUPER &&
+                    ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                        mr.definingClass == SLIDABLE_ZALO_VIEW && mr.name == m.name
+                    }
+            }
+            val callsX1 = insns.any {
+                it.opcode == Opcode.INVOKE_VIRTUAL &&
+                    ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                        mr.definingClass == presenterDesc &&
+                            mr.parameterTypes.isEmpty() &&
+                            mr.returnType == "V" &&
+                            classDefBy(presenterDesc).methods.any { pm ->
+                                pm.name == mr.name &&
+                                    pm.returnType == "V" &&
+                                    pm.parameterTypes.isEmpty() &&
+                                    (pm.implementation?.instructions?.count() ?: 99) <= 15 &&
+                                    pm.implementation?.instructions?.any { pins ->
+                                        pins.opcode == Opcode.SGET_OBJECT &&
+                                            ((pins as ReferenceInstruction).reference as FieldReference).type == "Ljava/lang/Object;"
+                                    } == true
+                            }
+                    }
+            }
+            callsSuper && callsX1
+        }
+        val chatNavigateBackMethod = chatViewClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.isEmpty() &&
+                m.implementation?.instructions?.any {
+                    (it.opcode == Opcode.CONST_STRING || it.opcode == Opcode.CONST_STRING_JUMBO) &&
+                        ((it as ReferenceInstruction).reference as StringReference).string ==
+                        "EXTRA_SHOW_SNACKBAR_UNDO_DELETING_CONVERSATION_FROM_RM"
+                } == true
+        }
+        val chatWindowResetMethod = chatViewClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("Z", "Z") &&
+                m.implementation?.instructions?.any {
+                    it.opcode == Opcode.INVOKE_VIRTUAL &&
+                        ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                            mr.definingClass == "Landroid/view/Window;" &&
+                                mr.name == "setBackgroundDrawable"
+                        }
+                } == true
+        }
+        val chatComposeSwitchFullMethod = chatViewClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("I", "Z", "Z", "Z")
+        }
+        val chatComposeSwitchMethod = chatViewClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("I", "Z") &&
+                m.implementation?.instructions?.any {
+                    it.opcode == Opcode.INVOKE_VIRTUAL &&
+                        ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                            mr.definingClass == CHAT_VIEW && mr.name == chatComposeSwitchFullMethod.name
+                        }
+                } == true
+        }
+        val chatFocusInputMethod = chatViewClass.methods.single { m ->
+            if (m.returnType != "V" || m.parameterTypes.isNotEmpty()) return@single false
+            val insns = m.implementation?.instructions?.toList() ?: return@single false
+            insns.size <= 8 && insns.any {
+                it.opcode == Opcode.INVOKE_VIRTUAL &&
+                    ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                        mr.definingClass == "Landroid/view/View;" && mr.name == "requestFocus"
+                    }
+            }
+        }
+        val chatShowKeyboardMethod = chatViewClass.methods.single { m ->
+            if (m.returnType != "V" || m.parameterTypes.isNotEmpty()) return@single false
+            val insns = m.implementation?.instructions?.toList() ?: return@single false
+            insns.size <= 8 &&
+                insns.any {
+                    it.opcode == Opcode.IGET_OBJECT &&
+                        ((it as ReferenceInstruction).reference as FieldReference).let { fr ->
+                            fr.definingClass == CHAT_VIEW && fr.name == chatEditTextField
+                        }
+                } &&
+                insns.any { it.opcode == Opcode.INVOKE_STATIC }
+        }
+        val slidableBackMethodName = classDefBy(SLIDABLE_ZALO_VIEW).methods.single { m ->
+            m.returnType == "Z" && m.parameterTypes.isEmpty()
+        }.name
+        val chatBackInterceptorMethod = chatViewClass.methods.single { m ->
+            m.name == slidableBackMethodName && m.returnType == "Z" && m.parameterTypes.isEmpty()
+        }
+
+        // Resolve Lls4 holder (R2), drawer (b), right drawer (c), frame (d), list (e), ChatFrameLayout (f, g)
+        val createInsns = chatCreateViewMethod.implementation!!.instructions.toList()
+        val holderDesc = createInsns
+            .filter { it.opcode == Opcode.IPUT_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.type == CHAT_FRAME_LAYOUT }
+            .definingClass
+        val chatHolderField = chatViewClass.instanceFields.single { it.type == holderDesc }.name
+        val holderClass = classDefBy(holderDesc)
+        val holderDrawerField = holderClass.instanceFields.single { it.type == ZALO_DRAWER_LAYOUT }.name
+        val holderFrameField = holderClass.instanceFields.single { it.type == CHAT_FRAME_LAYOUT }.name
+        val holderListField = holderClass.instanceFields.single { it.type == SWIPE_ITEM_LIST_VIEW }.name
+        val holderRightDrawerField = createInsns
+            .filter { it.opcode == Opcode.IPUT_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.definingClass == holderDesc && it.type == "Landroid/widget/FrameLayout;" }
+            .name
+
+        val frameClass = classDefBy(CHAT_FRAME_LAYOUT)
+        val frameActionBarField = frameClass.instanceFields.single { it.type == ZDS_ACTION_BAR }.name
+        val frameInputBarField = frameClass.methods
+            .single { m ->
+                m.returnType == "Z" &&
+                    m.parameterTypes.isEmpty() &&
+                    m.implementation?.instructions?.any {
+                        it.opcode == Opcode.IGET_OBJECT &&
+                            ((it as ReferenceInstruction).reference as FieldReference).type == "Landroid/view/View;"
+                    } == true
+            }.implementation!!.instructions
+            .filter { it.opcode == Opcode.IGET_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.definingClass == CHAT_FRAME_LAYOUT && it.type == "Landroid/view/View;" }
+            .name
+
+        // Resolve SwipeItemListView touch-mode disabler methods
+        val swipeListClass = classDefBy(SWIPE_ITEM_LIST_VIEW)
+        val swipeItemField = createInsns
+            .filter { it.opcode == Opcode.IPUT_BOOLEAN }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.definingClass == SWIPE_ITEM_LIST_VIEW }
+            .name
+        val setEnableSwipeMethod = swipeListClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("Z") &&
+                m.implementation?.instructions?.any {
+                    it.opcode == Opcode.IPUT_BOOLEAN &&
+                        ((it as ReferenceInstruction).reference as FieldReference).name == swipeItemField
+                } == true
+        }.name
+        val setMultiSelectMethod = swipeListClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("Z") &&
+                m.name != setEnableSwipeMethod &&
+                (m.implementation?.instructions?.count() ?: 99) <= 15 &&
+                m.implementation?.instructions?.any {
+                    it.opcode == Opcode.INVOKE_STATIC &&
+                        ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                            mr.definingClass == "Ljava/lang/System;" && mr.name == "currentTimeMillis"
+                        }
+                } == true
+        }.name
+
+        // ---- Resolve Privacy Guards: TouchListView.dispatchDraw, Lrd4.c1/X1/D8, Lqmn.a, SeenAck, Llcq.h ----
+        val touchListClass = mutableClassDefBy(TOUCH_LIST_VIEW)
+        val dispatchDrawMethod = touchListClass.methods.single { m ->
+            m.name == "dispatchDraw" &&
+                m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("Landroid/graphics/Canvas;")
+        }
+        val dispatchInsns = dispatchDrawMethod.implementation!!.instructions.toList()
+        val touchListenerField = dispatchInsns
+            .filter { it.opcode == Opcode.IGET_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .first { it.definingClass == TOUCH_LIST_VIEW }
+        val swipeListenerImplDesc = dispatchInsns
+            .filter { it.opcode == Opcode.CHECK_CAST }
+            .map { ((it as ReferenceInstruction).reference as TypeReference).type }
+            .first { !it.startsWith("Ljava/") && !it.startsWith("Landroid/") }
+        val swipeListenerChatField = classDefBy(swipeListenerImplDesc).instanceFields
+            .single { it.type == CHAT_VIEW }
+            .name
+        val dispatchDrawSuperRef = dispatchInsns
+            .last { it.opcode == Opcode.INVOKE_SUPER_RANGE || it.opcode == Opcode.INVOKE_SUPER }
+            .let { ((it as ReferenceInstruction).reference as MethodReference).toString() }
+
+        val presenterClearUnreadMethod = presenterClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.isEmpty() &&
+                m.implementation?.instructions?.any {
+                    (it.opcode == Opcode.CONST_STRING || it.opcode == Opcode.CONST_STRING_JUMBO) &&
+                        ((it as ReferenceInstruction).reference as StringReference).string
+                            .contains("checkShowBtnJumpToFirstUnread")
+                } == true
+        }
+        val presenterFlushUnreadMethod = presenterClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.isEmpty() &&
+                (m.implementation?.instructions?.count() ?: 99) <= 15 &&
+                m.implementation?.instructions?.any {
+                    it.opcode == Opcode.SGET_OBJECT &&
+                        ((it as ReferenceInstruction).reference as FieldReference).type == "Ljava/lang/Object;"
+                } == true
+        }
+        val e2eeInitMethodName = presenterClass.methods.firstOrNull { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("Ljava/lang/String;") &&
+                (m.implementation?.instructions?.count() ?: 99) <= 35 &&
+                chatResumeMethod.implementation!!.instructions.any { rInsn ->
+                    rInsn.opcode == Opcode.INVOKE_VIRTUAL &&
+                        ((rInsn as ReferenceInstruction).reference as MethodReference).let { mr ->
+                            mr.definingClass == presenterDesc &&
+                                mr.name == m.name &&
+                                mr.returnType == "V" &&
+                                mr.parameterTypes.map { p -> p.toString() } == listOf("Ljava/lang/String;")
+                        }
+                } &&
+                m.implementation!!.instructions.any { insn ->
+                    insn.opcode == Opcode.INVOKE_VIRTUAL &&
+                        ((insn as ReferenceInstruction).reference as MethodReference).let { mr ->
+                            mr.parameterTypes.map { p -> p.toString() } == listOf("Ljava/lang/String;") &&
+                                mr.returnType == "Z"
+                        }
+                }
+        }?.name.orEmpty()
+
+        // Resolve Ldy3 holder + active boolean field `m` from ChatView.k5 (onCreate)
+        val chatOnCreateMethod = chatViewClass.methods.single { m ->
+            m.returnType == "V" &&
+                m.parameterTypes.map { it.toString() } == listOf("Landroid/os/Bundle;") &&
+                m.implementation?.instructions?.any {
+                    it.opcode == Opcode.INVOKE_SUPER_RANGE &&
+                        ((it as ReferenceInstruction).reference as MethodReference).let { mr ->
+                            mr.definingClass == COMMON_ZALOVIEW && mr.name == m.name
+                        }
+                } == true
+        }
+        var presenterConvHolderField = ""
+        var convHolderActiveField = ""
+        val onCreateInsns = chatOnCreateMethod.implementation!!.instructions.toList()
+        for (i in onCreateInsns.indices) {
+            val insn = onCreateInsns[i]
+            if (insn.opcode != Opcode.IGET_OBJECT) continue
+            val fr = (insn as ReferenceInstruction).reference as FieldReference
+            if (fr.definingClass != presenterDesc ||
+                !fr.type.startsWith("L") ||
+                fr.type.startsWith("Ljava/") ||
+                fr.type.startsWith("Ljavax/") ||
+                fr.type.startsWith("Landroid/") ||
+                fr.type.startsWith("Landroidx/") ||
+                fr.type.startsWith("Lkotlin/") ||
+                fr.type.startsWith("Lkotlinx/")
+            ) {
+                continue
+            }
+            val candidateHolder = classDefBy(fr.type)
+            if (candidateHolder.instanceFields.none { it.type == CONVERSATION_CLASS }) continue
+            for (j in (i + 1)..minOf(i + 5, onCreateInsns.lastIndex)) {
+                val next = onCreateInsns[j]
+                if (next.opcode == Opcode.IPUT_BOOLEAN) {
+                    val bfr = (next as ReferenceInstruction).reference as FieldReference
+                    if (bfr.definingClass == fr.type) {
+                        presenterConvHolderField = fr.name
+                        convHolderActiveField = bfr.name
+                        break
+                    }
+                }
+            }
+            if (presenterConvHolderField.isNotEmpty()) break
+        }
+
+        // Resolve Lqmn.a(Ljava/lang/String;)V directly from ChatView.A5 after presenter.c1()
+        val resumeInsns = chatResumeMethod.implementation!!.instructions.toList()
+        val c1Index = resumeInsns.indexOfFirst { insn ->
+            insn.opcode == Opcode.INVOKE_VIRTUAL &&
+                ((insn as ReferenceInstruction).reference as MethodReference).let { mr ->
+                    mr.definingClass == presenterDesc && mr.name == presenterClearUnreadMethod.name
+                }
+        }
+        check(c1Index >= 0) { "Could not locate presenter.c1() in ChatView.A5()" }
+        var seenQueueClassDesc = ""
+        var seenQueueFlushMethodName = ""
+        for (i in (c1Index + 1)..minOf(c1Index + 20, resumeInsns.lastIndex)) {
+            val insn = resumeInsns[i]
+            if (insn.opcode != Opcode.INVOKE_VIRTUAL) continue
+            val mr = (insn as ReferenceInstruction).reference as MethodReference
+            if (mr.returnType == "V" &&
+                mr.parameterTypes.map { it.toString() } == listOf("Ljava/lang/String;") &&
+                mr.definingClass != presenterDesc &&
+                mr.definingClass.startsWith("L") &&
+                !mr.definingClass.startsWith("Ljava/") &&
+                !mr.definingClass.startsWith("Ljavax/") &&
+                !mr.definingClass.startsWith("Landroid/") &&
+                !mr.definingClass.startsWith("Landroidx/") &&
+                !mr.definingClass.startsWith("Lkotlin/") &&
+                !mr.definingClass.startsWith("Lkotlinx/") &&
+                classDefBy(mr.definingClass).instanceFields.any { it.type == "Ljava/util/SortedMap;" }
+            ) {
+                seenQueueClassDesc = mr.definingClass
+                seenQueueFlushMethodName = mr.name
+                break
+            }
+        }
+        check(seenQueueClassDesc.isNotEmpty() && seenQueueFlushMethodName.isNotEmpty()) {
+            "Could not resolve seen queue flusher from ChatView.A5()"
+        }
+        val seenQueueFlushMethod = mutableClassDefBy(seenQueueClassDesc).methods.single {
+            it.name == seenQueueFlushMethodName &&
+                it.returnType == "V" &&
+                it.parameterTypes.map { p -> p.toString() } == listOf("Ljava/lang/String;")
+        }
+
+        // Resolve Llcq.h()V & view field from ChatView.I5 so preview ChatView never touches Activity system bars
+        val viewCreatedInsns = chatViewCreatedMethod.implementation!!.instructions.toList()
+        val sysUiSetColorRef = viewCreatedInsns
+            .filter { it.opcode == Opcode.INVOKE_VIRTUAL }
+            .map { (it as ReferenceInstruction).reference as MethodReference }
+            .first {
+                it.returnType == "V" &&
+                    it.parameterTypes.map { p -> p.toString() } == listOf("Ljava/lang/Integer;") &&
+                    !it.definingClass.startsWith("Landroid/")
+            }
+        val sysUiHelperDesc = sysUiSetColorRef.definingClass
+        val sysUiHelperClass = mutableClassDefBy(sysUiHelperDesc)
+        val sysUiViewField = sysUiHelperClass.instanceFields
+            .single { it.type == "Landroid/view/View;" }
+            .name
+        val sysUiSetColorMethod = sysUiHelperClass.methods.single {
+            it.name == sysUiSetColorRef.name &&
+                it.returnType == "V" &&
+                it.parameterTypes.map { p -> p.toString() } == listOf("Ljava/lang/Integer;")
+        }
+        val sysUiApplyRef = sysUiSetColorMethod.implementation!!.instructions
+            .filter { it.opcode == Opcode.INVOKE_VIRTUAL }
+            .map { (it as ReferenceInstruction).reference as MethodReference }
+            .last { it.definingClass == sysUiHelperDesc && it.parameterTypes.isEmpty() && it.returnType == "V" }
+        val sysUiApplyMethod = sysUiHelperClass.methods.single {
+            it.name == sysUiApplyRef.name && it.parameterTypes.isEmpty() && it.returnType == "V"
+        }
+
+        // ---- Resolve optional read-only message repository + ChatContent fields (for fallback) ----
         var repoClassName = ""
         var repoCompanionField = ""
         var repoGetterMethod = ""
@@ -268,9 +800,6 @@ val previewChatOnLongPressPatch = patch(
                 "Ljava/lang/String;",
             )
 
-            // Display-text getter b2(Z)String: wraps type-specific text selection in a single try/catch
-            // and starts with TextUtils.isEmpty(...) on the caption. Returns the human-readable text
-            // for text messages (null for stickers/photos/files whose msg field is raw JSON).
             val displayMethodDef = msgClass.methods.firstOrNull { m ->
                 if (m.returnType != "Ljava/lang/String;" || m.parameterTypes.size != 1 ||
                     m.parameterTypes[0].toString() != "Z"
@@ -287,8 +816,6 @@ val previewChatOnLongPressPatch = patch(
             }
             msgDisplayMethod = displayMethodDef?.name.orEmpty()
 
-            // Extract message type int field (e.g. Lh04;->p:I) and rich attachment/caption fields
-            // (e.g. Lh04;->F1:Lrf4; and Lrf4;->a:Ljava/lang/String;) directly from b2(Z).
             var attachDesc = ""
             displayMethodDef?.implementation?.instructions?.toList()?.let { b2Insns ->
                 msgTypeField = b2Insns
@@ -312,7 +839,6 @@ val previewChatOnLongPressPatch = patch(
                 }
             }
 
-            // Local/disk-cached thumbnail path resolver Y0() containing "/zalo/img_manager/temporary/".
             val y0Method = msgClass.methods.firstOrNull { m ->
                 m.returnType == "Ljava/lang/String;" &&
                     m.parameterTypes.isEmpty() &&
@@ -331,7 +857,6 @@ val previewChatOnLongPressPatch = patch(
                     .firstOrNull { it.definingClass == msgDesc && it.type == "Ljava/lang/String;" }
                     ?.name.orEmpty()
 
-                // Y0() calls o2() to get the thumb URL for disk cache lookup.
                 if (attachDesc.isNotEmpty() && msgAttachField.isNotEmpty()) {
                     for (insn in y0Insns) {
                         if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
@@ -371,7 +896,6 @@ val previewChatOnLongPressPatch = patch(
             }
 
             if (attachDesc.isNotEmpty() && msgAttachField.isNotEmpty()) {
-                // q2() has the exact same tiny structure as o2() (reads F1.<href>, fallback Lh04.<href>).
                 msgClass.methods.firstOrNull { m ->
                     if (m.returnType != "Ljava/lang/String;" || m.parameterTypes.isNotEmpty()) return@firstOrNull false
                     if (m.name == msgRichThumbMethod) return@firstOrNull false
@@ -400,7 +924,6 @@ val previewChatOnLongPressPatch = patch(
                         ?.name.orEmpty()
                 }
 
-                // c2(): video/file/link thumb path resolver referencing F1 + INSTANCE_OF + String "h04".
                 msgAltThumbMethod = msgClass.methods.firstOrNull { m ->
                     if (m.returnType != "Ljava/lang/String;" || m.parameterTypes.isNotEmpty()) return@firstOrNull false
                     val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
@@ -418,7 +941,6 @@ val previewChatOnLongPressPatch = patch(
                     readsAttach && hasInstanceOf && hasTag
                 }?.name.orEmpty()
 
-                // e1(): 0-arg long fileSize/mediaSize getter checking F1 subclasses (File/Voice) inside try/catch.
                 msgMediaSizeMethod = msgClass.methods.firstOrNull { m ->
                     if (m.returnType != "J" || m.parameterTypes.isNotEmpty()) return@firstOrNull false
                     val impl = m.implementation ?: return@firstOrNull false
@@ -434,7 +956,6 @@ val previewChatOnLongPressPatch = patch(
                     readsAttach && instanceOfCount >= 2
                 }?.name.orEmpty()
 
-                // Action field (Lrf4;->f:String) from compact v4() checking "recommened.link".
                 msgClass.methods.firstOrNull { m ->
                     if (m.returnType != "Z" || m.parameterTypes.isNotEmpty()) return@firstOrNull false
                     val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
@@ -450,7 +971,6 @@ val previewChatOnLongPressPatch = patch(
                         ?.name.orEmpty()
                 }
 
-                // Params JSON field (Lrf4;->g:String) from Lrf4 method reading "hd".
                 val attachClass = mutableClassDefBy(attachDesc)
                 attachClass.methods.firstOrNull { m ->
                     m.returnType == "Ljava/lang/String;" && m.parameterTypes.isEmpty() &&
@@ -466,7 +986,6 @@ val previewChatOnLongPressPatch = patch(
                         ?.name.orEmpty()
                 }
 
-                // Description field (Lrf4;->e:String) is the remaining String instance field on Lrf4.
                 val knownAttachStrFields = setOf(
                     msgAttachTitleField,
                     msgAttachHrefField,
@@ -480,7 +999,7 @@ val previewChatOnLongPressPatch = patch(
             }
         }
 
-        // Bake resolved obfuscated symbol names into ChatPreview.
+        // ---- Bake resolved obfuscated symbol names into ChatPreview ----
         val helper = mutableClassDefBy(CHAT_PREVIEW)
         fun bake(methodName: String, value: String) {
             helper.methods.single { it.name == methodName }.replaceInstructions(
@@ -499,6 +1018,34 @@ val previewChatOnLongPressPatch = patch(
         bake("scrimFieldName", scrimField)
         bake("itemFieldName", itemField)
         bake("itemIdMethodName", itemIdMethod)
+        bake("itemProfileFieldName", itemProfileField)
+        bake("childManagerMethodName", childManagerMethod.name)
+        bake("childManagerFieldName", childManagerField)
+        bake("viewManagerShowMethodName", viewManagerShowMethod.name)
+        bake("viewManagerDestroyChildrenMethodName", viewManagerDestroyChildrenMethod.name)
+        bake("chatViewClassName", descriptorToBinaryName(CHAT_VIEW))
+        bake("chatBundleClassName", chatBundleClass)
+        bake("chatBundleBuildMethodName", chatBundleBuildMethod)
+        bake("chatBundleSetProfileMethodName", chatBundleSetProfileMethod)
+        bake("chatActionBarFieldName", chatActionBarField)
+        bake("chatInputBarFieldName", chatInputBarField)
+        bake("chatComposePanelFieldName", chatComposePanelField)
+        bake("chatEditTextFieldName", chatEditTextField)
+        bake("chatViewPresenterFieldName", chatViewPresenterField.name)
+        bake("chatHolderFieldName", chatHolderField)
+        bake("holderDrawerFieldName", holderDrawerField)
+        bake("holderRightDrawerFieldName", holderRightDrawerField)
+        bake("holderFrameFieldName", holderFrameField)
+        bake("holderListFieldName", holderListField)
+        bake("frameActionBarFieldName", frameActionBarField)
+        bake("frameInputBarFieldName", frameInputBarField)
+        bake("setEnableSwipeMethodName", setEnableSwipeMethod)
+        bake("setMultiSelectMethodName", setMultiSelectMethod)
+        bake("swipeListenerChatFieldName", swipeListenerChatField)
+        bake("presenterViewFieldName", presenterViewField)
+        bake("presenterConvHolderFieldName", presenterConvHolderField)
+        bake("convHolderActiveFieldName", convHolderActiveField)
+        bake("presenterDecryptE2eeMethodName", e2eeInitMethodName)
         bake("repoClassName", repoClassName)
         bake("repoCompanionFieldName", repoCompanionField)
         bake("repoGetterMethodName", repoGetterMethod)
@@ -526,7 +1073,9 @@ val previewChatOnLongPressPatch = patch(
         bake("msgRichHrefMethodName", msgRichHrefMethod)
         bake("msgMediaSizeMethodName", msgMediaSizeMethod)
 
-        // Hook enter animation: if ChatPreview renders the Peek & Pop preview, skip default enter.
+        // ---- Apply Hooks ----
+
+        // 1. ConversationContextMenuView enter / exit / destroy hooks
         enterMethod.addInstructions(
             0,
             """
@@ -539,7 +1088,6 @@ val previewChatOnLongPressPatch = patch(
             """.trimIndent(),
         )
 
-        // Hook exit animation: clear backdrop blur and fade out preview card alongside PopoverView.
         exitMethod.addInstructions(
             0,
             """
@@ -547,7 +1095,6 @@ val previewChatOnLongPressPatch = patch(
             """.trimIndent(),
         )
 
-        // Hook CommonZaloview destroy method on ConversationContextMenuView (e.g. E5()V) for guaranteed blur cleanup.
         val mutableMenuClass = mutableClassDefBy(CONTEXT_MENU_VIEW)
         val destroyMethod = mutableMenuClass.methods.firstOrNull { m ->
             m.returnType == "V" &&
@@ -555,7 +1102,7 @@ val previewChatOnLongPressPatch = patch(
                 m.implementation?.instructions?.firstOrNull()?.let { first ->
                     first.opcode == Opcode.INVOKE_SUPER &&
                         ((first as ReferenceInstruction).reference as MethodReference).definingClass ==
-                        "Lcom/zing/zalo/ui/zviews/CommonZaloview;" &&
+                        COMMON_ZALOVIEW &&
                         ((first as ReferenceInstruction).reference as MethodReference).name == m.name
                 } == true
         }
@@ -563,6 +1110,202 @@ val previewChatOnLongPressPatch = patch(
             0,
             """
                 invoke-static {p0}, $CHAT_PREVIEW->onDestroyPreview(Ljava/lang/Object;)V
+            """.trimIndent(),
+        )
+
+        // 2. ChatView onViewCreated (hide action bar, input bar, compose panel; lock drawer)
+        val viewCreatedReturns = chatViewCreatedMethod.implementation!!.instructions.withIndex()
+            .filter { it.value.opcode == Opcode.RETURN_VOID }
+            .map { it.index }
+        check(viewCreatedReturns.isNotEmpty())
+        viewCreatedReturns.asReversed().forEach { index ->
+            chatViewCreatedMethod.addInstructions(
+                index,
+                "invoke-static {p0, p1}, $CHAT_PREVIEW->onPreviewChatViewCreated(Ljava/lang/Object;Landroid/view/View;)V",
+            )
+        }
+
+        // 3. ChatView onResume (skip seen flush, friend-req seen, window/system bar/camera/focus/permission side-effects)
+        check(chatResumeMethod.implementation!!.registerCount >= 3)
+        chatResumeMethod.addInstructions(
+            0,
+            """
+                move-object/from16 v0, p0
+                invoke-static {v0}, $CHAT_PREVIEW->isPreviewChat(Ljava/lang/Object;)Z
+                move-result v1
+                if-eqz v1, :aqua_preview_normal_resume
+                invoke-super {v0}, $COMMON_ZALOVIEW->${chatResumeMethod.name}()V
+                invoke-virtual {v0}, $CHAT_VIEW->${chatScrollReadyMethod.name}()V
+                invoke-static {v0}, $CHAT_PREVIEW->onPreviewChatResumed(Ljava/lang/Object;)V
+                return-void
+                :aqua_preview_normal_resume
+                nop
+            """.trimIndent(),
+        )
+
+        // 4. ChatView onDestroy (clear preview state & restore active conversation flag)
+        val chatDestroyReturns = chatDestroyMethod.implementation!!.instructions.withIndex()
+            .filter { it.value.opcode == Opcode.RETURN_VOID }
+            .map { it.index }
+        check(chatDestroyReturns.isNotEmpty())
+        chatDestroyReturns.asReversed().forEach { index ->
+            chatDestroyMethod.addInstructions(
+                index,
+                """
+                    move-object/from16 v0, p0
+                    invoke-static {v0}, $CHAT_PREVIEW->onPreviewChatDestroyed(Ljava/lang/Object;)V
+                """.trimIndent(),
+            )
+        }
+
+        // 5. Guard ChatView UI/window/focus/keyboard/back/finish side effects when in preview mode
+        fun ensureFreeV0(method: MutableMethod) {
+            val impl = method.implementation!!
+            val paramRegs = method.parameters.sumOf { p ->
+                val t = p.type
+                if (t == "J" || t == "D") 2 else 1
+            } + if ((method.accessFlags and AccessFlags.STATIC.value) != 0) 0 else 1
+            if (impl.registerCount <= paramRegs) {
+                MutableMethod::class.java
+                    .getMethod("addRegistersBeforeParameters\$morphe_patcher", Int::class.javaPrimitiveType)
+                    .invoke(method, 1)
+            }
+        }
+
+        fun guardVoidIfPreviewChat(method: MutableMethod) {
+            ensureFreeV0(method)
+            method.addInstructions(
+                0,
+                """
+                    move-object/from16 v0, p0
+                    invoke-static {v0}, $CHAT_PREVIEW->isPreviewChat(Ljava/lang/Object;)Z
+                    move-result v0
+                    if-eqz v0, :aqua_not_preview
+                    return-void
+                    :aqua_not_preview
+                    nop
+                """.trimIndent(),
+            )
+        }
+        guardVoidIfPreviewChat(chatNavigateBackMethod)
+        guardVoidIfPreviewChat(chatWindowResetMethod)
+        guardVoidIfPreviewChat(chatComposeSwitchFullMethod)
+        guardVoidIfPreviewChat(chatComposeSwitchMethod)
+        guardVoidIfPreviewChat(chatFocusInputMethod)
+        guardVoidIfPreviewChat(chatShowKeyboardMethod)
+
+        ensureFreeV0(chatBackInterceptorMethod)
+        chatBackInterceptorMethod.addInstructions(
+            0,
+            """
+                move-object/from16 v0, p0
+                invoke-static {v0}, $CHAT_PREVIEW->isPreviewChat(Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :aqua_normal_back_intercept
+                const/4 v0, 0x0
+                return v0
+                :aqua_normal_back_intercept
+                nop
+            """.trimIndent(),
+        )
+
+        // 6. Strict Read-Only Privacy Guards
+        // 6a. TouchListView.dispatchDraw(Canvas): skip seen/unread side effects & delegate directly to super.dispatchDraw
+        dispatchDrawMethod.addInstructions(
+            0,
+            """
+                move-object/from16 v0, p0
+                iget-object v1, v0, $TOUCH_LIST_VIEW->${touchListenerField.name}:${touchListenerField.type}
+                invoke-static {v1}, $CHAT_PREVIEW->isPreviewSwipeListener(Ljava/lang/Object;)Z
+                move-result v1
+                if-eqz v1, :aqua_normal_dispatch_draw
+                move-object/from16 v1, p1
+                invoke-super {v0, v1}, $dispatchDrawSuperRef
+                return-void
+                :aqua_normal_dispatch_draw
+                nop
+            """.trimIndent(),
+        )
+
+        // 6b. ChatPresenter unread clearing & jump-to-unread reset (c1() & X1())
+        fun guardVoidIfPreviewPresenter(method: MutableMethod) {
+            ensureFreeV0(method)
+            method.addInstructions(
+                0,
+                """
+                    move-object/from16 v0, p0
+                    invoke-static {v0}, $CHAT_PREVIEW->isPreviewPresenter(Ljava/lang/Object;)Z
+                    move-result v0
+                    if-eqz v0, :aqua_not_preview_presenter
+                    return-void
+                    :aqua_not_preview_presenter
+                    nop
+                """.trimIndent(),
+            )
+        }
+        guardVoidIfPreviewPresenter(presenterClearUnreadMethod)
+        guardVoidIfPreviewPresenter(presenterFlushUnreadMethod)
+
+        // 6c. Seen queue flusher Lqmn.a(String)
+        seenQueueFlushMethod.addInstructions(
+            0,
+            """
+                invoke-static {}, $CHAT_PREVIEW->hasActivePreview()Z
+                move-result v0
+                if-eqz v0, :aqua_normal_seen_queue
+                return-void
+                :aqua_normal_seen_queue
+                nop
+            """.trimIndent(),
+        )
+
+        // 6d. Network seen ACK packet sender (Lj4w;->e) — always block seen ACKs during preview
+        check(PreviewSeenAckFingerprint.matchAll(1..1).size == 1)
+        val seenAck = PreviewSeenAckFingerprint.method
+        val callbackType = seenAck.parameters.last().type
+        val callback = mutableClassDefBy(callbackType).methods.single {
+            it.parameterTypes == listOf("Ljava/lang/Object;") && it.returnType == "V" &&
+                (it.accessFlags and AccessFlags.PUBLIC.value) != 0
+        }
+        check(seenAck.implementation!!.registerCount >= 8)
+        val ackStart = seenAck.implementation!!.instructions.first()
+        seenAck.addInstructions(
+            0,
+            """
+                if-eqz p2, :aqua_preview_ack_done
+                invoke-static {}, $CHAT_PREVIEW->hasActivePreview()Z
+                move-result v0
+                if-eqz v0, :aqua_preview_ack_done
+                const/16 v0, 0x6b
+                if-eq p3, v0, :aqua_preview_seen_drop
+                const/16 v0, 0xcb
+                if-ne p3, v0, :aqua_preview_delivery
+                :aqua_preview_seen_drop
+                if-eqz p5, :aqua_preview_seen_ret
+                new-instance v0, Lorg/json/JSONObject;
+                invoke-direct {v0}, Lorg/json/JSONObject;-><init>()V
+                invoke-virtual {p5, v0}, $callbackType->${callback.name}(Ljava/lang/Object;)V
+                :aqua_preview_seen_ret
+                return-void
+                :aqua_preview_delivery
+                const/16 p2, 0x0
+            """.trimIndent(),
+            ExternalLabel("aqua_preview_ack_done", ackStart),
+        )
+
+        // 6e. Block Llcq.h() system-bar / Activity window mutations from inside PreviewChatHostLayout
+        ensureFreeV0(sysUiApplyMethod)
+        sysUiApplyMethod.addInstructions(
+            0,
+            """
+                move-object/from16 v0, p0
+                iget-object v0, v0, $sysUiHelperDesc->$sysUiViewField:Landroid/view/View;
+                invoke-static {v0}, $CHAT_PREVIEW->isInsidePreviewHost(Landroid/view/View;)Z
+                move-result v0
+                if-eqz v0, :aqua_normal_sysui
+                return-void
+                :aqua_normal_sysui
+                nop
             """.trimIndent(),
         )
 
