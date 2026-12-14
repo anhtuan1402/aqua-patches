@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.9.0** (`main`) · **48 patches** across **3 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.10.0** (`main`) · **48 patches** across **3 apps** · back to [README](README.md)
 
 ---
 
@@ -23,7 +23,7 @@
 | **Hide Facebook ads &amp; suggestions** | Filters Sponsored posts, Multi-Ads, People You May Know, Suggested Pages, and Quick Promotions from News Feed. Configurable in Aqua Settings. |
 | **Hide Meta AI** | Hides Meta AI comment suggestion pills, NUX banners, search prompts, and floating AI buttons. Configurable in Aqua Settings. |
 | **Hide navigation tabs** | Lets you hide unused tabs (Reels, Video, Marketplace, Friends, Dating) from Facebook's navigation bar live in Aqua Settings. |
-| **Liquid Glass navigation bar** | Moves Facebook's navigation tab bar to the bottom and renders a real-time GPU Liquid Glass floating bar (AGSL refraction, color-adapting edge light, spring capsule, magnifying press droplet) with auto-hide on scroll and live Aqua Settings toggles. |
+| **Liquid Glass navigation bar** | Moves Facebook's navigation tab bar to the bottom as a compact iOS-style floating pill styled in crisp Facebook Light/Dark colors with native scroll-away auto-hide and live Aqua Settings toggles. |
 | **One-tap Media Downloader** | Adds a floating one-tap Aqua download button to save HD Videos, Reels, Stories, and full-resolution Photos directly to Movies/Aqua and Pictures/Aqua. |
 | **Open links in external browser &amp; clean tracking** | Opens links in your default external browser instead of Facebook's in-app browser and strips tracking parameters (fbclid, mibextid, utm_*) on open and clipboard copy. |
 
