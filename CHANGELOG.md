@@ -1,3 +1,9 @@
+## [1.11.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.0...v1.11.1) (2026-12-14)
+
+### 🐛 Bug Fixes
+
+* **Zalo:** fix long-press chat preview bubble width, message text, and header extraction ([8cb79fc](https://github.com/anhtuan1402/aqua-patches/commit/8cb79fcb5ce9d4be0c8b15235fe740c3994eb2f5))
+
 ## [1.11.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.10.0...v1.11.0) (2026-12-14)
 
 ### ✨ New Features
