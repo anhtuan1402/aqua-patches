@@ -26,10 +26,13 @@ import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
@@ -74,7 +77,9 @@ public final class ChatPreview {
     private static final String TAG = "AquaZaloPreview";
     private static final int PREVIEW_CARD_TAG = 0x7E5A7401;
     private static final int BLUR_OVERLAY_TAG = 0x7E5A7402;
-    private static final int MAX_MESSAGES = 40;
+    private static final int INITIAL_MESSAGES = 50;
+    private static final int PAGE_STEP = 50;
+    private static final int MAX_MESSAGES = 250;
 
     private static final WeakHashMap<Object, List<WeakReference<View>>> BLURRED_VIEWS =
         new WeakHashMap<>();
@@ -437,11 +442,16 @@ public final class ChatPreview {
             ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 1) / 2)
         ));
 
-        // Scrollable chat transcript viewport
-        ScrollView scrollView = new ScrollView(context);
-        scrollView.setBackgroundColor(chatBg);
+        // Scrollable chat transcript viewport + floating jump-to-bottom pill
+        FrameLayout chatArea = new FrameLayout(context);
+        chatArea.setBackgroundColor(chatBg);
+
+        PreviewScrollView scrollView = new PreviewScrollView(context);
         scrollView.setFillViewport(true);
-        scrollView.setVerticalScrollBarEnabled(false);
+        scrollView.setVerticalScrollBarEnabled(true);
+        scrollView.setScrollbarFadingEnabled(true);
+        scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        scrollView.setNestedScrollingEnabled(true);
         scrollView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
 
         LinearLayout msgContainer = new LinearLayout(context);
@@ -451,45 +461,240 @@ public final class ChatPreview {
 
         int maxBubbleW = Math.round(cardWidth * 0.78f);
 
-        populateBubbles(context, msgContainer, rowInfo, messages, dark, vi, maxBubbleW);
+        TextView jumpBottomBtn = new TextView(context);
+        jumpBottomBtn.setText("↓");
+        jumpBottomBtn.setGravity(Gravity.CENTER);
+        jumpBottomBtn.setTextColor(dark ? 0xFFF2F4F8 : 0xFF14171A);
+        jumpBottomBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        jumpBottomBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable jumpBg = new GradientDrawable();
+        jumpBg.setShape(GradientDrawable.OVAL);
+        jumpBg.setColor(dark ? 0xDD2B303A : 0xEEFFFFFF);
+        jumpBg.setStroke(Math.max(1, dp(context, 1) / 2), dark ? 0x33FFFFFF : 0x22000000);
+        jumpBottomBtn.setBackground(jumpBg);
+        jumpBottomBtn.setElevation(dp(context, 6));
+        jumpBottomBtn.setVisibility(View.GONE);
+        jumpBottomBtn.setAlpha(0f);
+
+        ScrollSession session = new ScrollSession(
+            ownerId, rowInfo, messages, dark, vi, maxBubbleW, INITIAL_MESSAGES
+        );
+
+        populateBubbles(
+            context, msgContainer, rowInfo, messages, dark, vi, maxBubbleW,
+            !TextUtils.isEmpty(ownerId) && messages.size() >= INITIAL_MESSAGES,
+            false
+        );
 
         scrollView.addView(msgContainer, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
-        card.addView(scrollView, new LinearLayout.LayoutParams(
+        chatArea.addView(scrollView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        int btnSize = dp(context, 32);
+        FrameLayout.LayoutParams btnLp = new FrameLayout.LayoutParams(
+            btnSize, btnSize, Gravity.BOTTOM | Gravity.END
+        );
+        btnLp.setMargins(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10));
+        chatArea.addView(jumpBottomBtn, btnLp);
+
+        card.addView(chatArea, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ));
 
-        scrollView.post(() -> scrollView.fullScroll(View.FOCUS_DOWN));
+        jumpBottomBtn.setOnClickListener(v -> {
+            int maxScroll = Math.max(0, msgContainer.getHeight() - scrollView.getHeight());
+            scrollView.smoothScrollTo(0, maxScroll);
+        });
+
+        scrollView.setScrollListener((sv, scrollY) -> {
+            updateJumpToBottomButton(context, sv, msgContainer, jumpBottomBtn);
+            if (scrollY <= dp(context, 48)
+                && !TextUtils.isEmpty(session.ownerId)
+                && session.hasMore
+                && !session.loading
+                && session.currentLimit < MAX_MESSAGES
+                && session.currentMessages.size() >= session.currentLimit) {
+                int nextLimit = Math.min(MAX_MESSAGES, session.currentLimit + PAGE_STEP);
+                loadHistoryBatchAsync(context, sv, msgContainer, jumpBottomBtn, session, nextLimit, false);
+            }
+        });
+
+        scrollToBottomBeforeDraw(scrollView, msgContainer, jumpBottomBtn, context);
 
         // Always query Zalo's local SQLite cache off the main thread whenever RAM cache has fewer
-        // than MAX_MESSAGES (unopened threads typically only have 1-2 snippet messages in RAM).
-        if (!TextUtils.isEmpty(ownerId) && messages.size() < MAX_MESSAGES) {
-            final int initialCount = messages.size();
-            WeakReference<LinearLayout> containerRef = new WeakReference<>(msgContainer);
-            WeakReference<ScrollView> scrollRef = new WeakReference<>(scrollView);
-            new Thread(() -> {
-                List<PreviewMessage> loaded = loadLocalDbMessages(ownerId, vi);
-                if (loaded.isEmpty()) return;
-                List<PreviewMessage> merged = mergeMessages(loaded, messages);
-                if (merged.size() <= initialCount && initialCount > 0) return;
-                ScrollView sv = scrollRef.get();
-                LinearLayout mc = containerRef.get();
-                if (sv == null || mc == null) return;
-                sv.post(() -> {
-                    if (!sv.isAttachedToWindow()) return;
-                    mc.removeAllViews();
-                    populateBubbles(context, mc, rowInfo, merged, dark, vi, maxBubbleW);
-                    sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
-                });
-            }, "aqua-zalo-preview").start();
+        // than INITIAL_MESSAGES (unopened threads typically only have 1-2 snippet messages in RAM).
+        if (!TextUtils.isEmpty(ownerId) && messages.size() < INITIAL_MESSAGES) {
+            loadHistoryBatchAsync(
+                context, scrollView, msgContainer, jumpBottomBtn, session, INITIAL_MESSAGES, true
+            );
         }
         return card;
     }
 
+    private static void loadHistoryBatchAsync(
+        Context context,
+        PreviewScrollView scrollView,
+        LinearLayout msgContainer,
+        TextView jumpBottomBtn,
+        ScrollSession session,
+        int requestedLimit,
+        boolean isInitialLoad
+    ) {
+        if (session.loading) return;
+        session.loading = true;
+        WeakReference<PreviewScrollView> scrollRef = new WeakReference<>(scrollView);
+        WeakReference<LinearLayout> containerRef = new WeakReference<>(msgContainer);
+        WeakReference<TextView> jumpRef = new WeakReference<>(jumpBottomBtn);
+
+        new Thread(() -> {
+            boolean[] dbHasMore = new boolean[1];
+            List<PreviewMessage> loaded = loadLocalDbMessages(
+                session.ownerId, session.vi, requestedLimit, dbHasMore
+            );
+            List<PreviewMessage> merged = loaded.isEmpty()
+                ? session.currentMessages
+                : mergeMessages(loaded, session.ramMessages, requestedLimit);
+
+            PreviewScrollView sv = scrollRef.get();
+            LinearLayout mc = containerRef.get();
+            TextView jb = jumpRef.get();
+            if (sv == null || mc == null) return;
+
+            sv.post(() -> {
+                session.loading = false;
+                if (!sv.isAttachedToWindow()) return;
+
+                if (loaded.isEmpty() || merged.size() <= session.currentMessages.size()) {
+                    if (!isInitialLoad || !loaded.isEmpty()) {
+                        session.hasMore = false;
+                    }
+                    // Refresh header hint if we just discovered there are no older messages.
+                    if (!session.hasMore && session.currentMessages.size() > 12) {
+                        int oldScrollY = sv.getScrollY();
+                        int oldContentH = mc.getHeight();
+                        mc.removeAllViews();
+                        populateBubbles(
+                            context, mc, session.rowInfo, session.currentMessages,
+                            session.dark, session.vi, session.maxBubbleW, false, true
+                        );
+                        preserveScrollAfterPrepend(sv, mc, jb, context, oldScrollY, oldContentH);
+                    }
+                    return;
+                }
+
+                int oldScrollY = sv.getScrollY();
+                int oldContentH = mc.getHeight();
+                session.currentLimit = requestedLimit;
+                session.currentMessages = merged;
+                session.hasMore = dbHasMore[0] && requestedLimit < MAX_MESSAGES;
+
+                mc.removeAllViews();
+                populateBubbles(
+                    context, mc, session.rowInfo, merged,
+                    session.dark, session.vi, session.maxBubbleW,
+                    session.hasMore && merged.size() >= requestedLimit,
+                    !session.hasMore && merged.size() > 12
+                );
+
+                if (isInitialLoad && !sv.hasUserInteracted()) {
+                    scrollToBottomBeforeDraw(sv, mc, jb, context);
+                } else {
+                    preserveScrollAfterPrepend(sv, mc, jb, context, oldScrollY, oldContentH);
+                }
+            });
+        }, "aqua-zalo-preview").start();
+    }
+
+    private static void scrollToBottomBeforeDraw(
+        PreviewScrollView sv,
+        LinearLayout mc,
+        TextView jumpBottomBtn,
+        Context context
+    ) {
+        final ViewTreeObserver vto = sv.getViewTreeObserver();
+        vto.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            private boolean done;
+
+            @Override
+            public boolean onPreDraw() {
+                if (done) return true;
+                done = true;
+                ViewTreeObserver cur = sv.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                int maxScroll = Math.max(0, mc.getHeight() - sv.getHeight());
+                sv.scrollTo(0, maxScroll);
+                if (maxScroll > 0) {
+                    sv.post(() -> {
+                        if (sv.isAttachedToWindow()) sv.flashScrollBars();
+                    });
+                }
+                updateJumpToBottomButton(context, sv, mc, jumpBottomBtn);
+                return true;
+            }
+        });
+    }
+
+    private static void preserveScrollAfterPrepend(
+        PreviewScrollView sv,
+        LinearLayout mc,
+        TextView jumpBottomBtn,
+        Context context,
+        int oldScrollY,
+        int oldContentH
+    ) {
+        final ViewTreeObserver vto = sv.getViewTreeObserver();
+        vto.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            private boolean done;
+
+            @Override
+            public boolean onPreDraw() {
+                if (done) return true;
+                done = true;
+                ViewTreeObserver cur = sv.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                int newContentH = mc.getHeight();
+                int delta = newContentH - oldContentH;
+                if (delta > 0) {
+                    sv.scrollTo(0, oldScrollY + delta);
+                }
+                updateJumpToBottomButton(context, sv, mc, jumpBottomBtn);
+                return true;
+            }
+        });
+    }
+
+    private static void updateJumpToBottomButton(
+        Context context,
+        ScrollView sv,
+        LinearLayout mc,
+        TextView jumpBtn
+    ) {
+        if (jumpBtn == null) return;
+        int maxScroll = Math.max(0, mc.getHeight() - sv.getHeight());
+        boolean show = maxScroll > dp(context, 24) && (maxScroll - sv.getScrollY()) > dp(context, 72);
+        if (show) {
+            if (jumpBtn.getVisibility() != View.VISIBLE) {
+                jumpBtn.setVisibility(View.VISIBLE);
+                jumpBtn.animate().cancel();
+                jumpBtn.animate().alpha(1f).setDuration(150L).start();
+            }
+        } else if (jumpBtn.getVisibility() == View.VISIBLE) {
+            jumpBtn.animate().cancel();
+            jumpBtn.animate().alpha(0f).setDuration(130L).withEndAction(() -> {
+                if (jumpBtn.getAlpha() <= 0.05f) {
+                    jumpBtn.setVisibility(View.GONE);
+                }
+            }).start();
+        }
+    }
+
     private static List<PreviewMessage> mergeMessages(
         List<PreviewMessage> primary,
-        List<PreviewMessage> secondary
+        List<PreviewMessage> secondary,
+        int limit
     ) {
         List<PreviewMessage> out = new ArrayList<>(primary.size() + secondary.size());
         out.addAll(primary);
@@ -504,8 +709,8 @@ public final class ChatPreview {
             if (!dup) out.add(m);
         }
         Collections.sort(out, (a, b) -> Long.compare(a.timestamp, b.timestamp));
-        if (out.size() > MAX_MESSAGES) {
-            return new ArrayList<>(out.subList(out.size() - MAX_MESSAGES, out.size()));
+        if (out.size() > limit) {
+            return new ArrayList<>(out.subList(out.size() - limit, out.size()));
         }
         return out;
     }
@@ -517,8 +722,24 @@ public final class ChatPreview {
         List<PreviewMessage> messages,
         boolean dark,
         boolean vi,
-        int maxBubbleW
+        int maxBubbleW,
+        boolean showScrollUpHint,
+        boolean showStartMarker
     ) {
+        if (showScrollUpHint || showStartMarker) {
+            TextView hintTv = new TextView(context);
+            hintTv.setText(showScrollUpHint
+                ? (vi ? "↑ Kéo lên để xem tin nhắn cũ hơn" : "↑ Scroll up for older messages")
+                : (vi ? "Đầu lịch sử tin nhắn cục bộ" : "Beginning of local history"));
+            hintTv.setTextColor(dark ? 0x88AAB4C2 : 0x885A6778);
+            hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            hintTv.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            hintLp.bottomMargin = dp(context, 8);
+            msgContainer.addView(hintTv, hintLp);
+        }
         if (!messages.isEmpty()) {
             for (int i = 0; i < messages.size(); i++) {
                 PreviewMessage msg = messages.get(i);
@@ -1281,7 +1502,7 @@ public final class ChatPreview {
                 if (!(listObj instanceof List<?>)) return result;
                 List<?> rawList = (List<?>) listObj;
                 if (rawList.isEmpty()) return result;
-                int start = Math.max(0, rawList.size() - MAX_MESSAGES);
+                int start = Math.max(0, rawList.size() - INITIAL_MESSAGES);
                 snapshot = new ArrayList<>(rawList.size() - start);
                 for (int i = start; i < rawList.size(); i++) {
                     Object item = rawList.get(i);
@@ -1295,7 +1516,12 @@ public final class ChatPreview {
         return result;
     }
 
-    private static List<PreviewMessage> loadLocalDbMessages(String ownerId, boolean vi) {
+    private static List<PreviewMessage> loadLocalDbMessages(
+        String ownerId,
+        boolean vi,
+        int limit,
+        boolean[] outHasMore
+    ) {
         List<PreviewMessage> result = new ArrayList<>();
         if (TextUtils.isEmpty(ownerId)) return result;
 
@@ -1306,9 +1532,12 @@ public final class ChatPreview {
             Object repo = getRepoSingleton();
             if (repo == null) return result;
             Method loadRecent = repo.getClass().getMethod(recentMethod, int.class, String.class);
-            Object listObj = loadRecent.invoke(repo, MAX_MESSAGES, ownerId);
+            Object listObj = loadRecent.invoke(repo, limit, ownerId);
             if (!(listObj instanceof List<?>)) return result;
             List<?> rawList = (List<?>) listObj;
+            if (outHasMore != null && outHasMore.length > 0) {
+                outHasMore[0] = rawList.size() >= limit;
+            }
             if (rawList.isEmpty()) return result;
 
             List<Object> snapshot = new ArrayList<>(rawList.size());
@@ -2400,6 +2629,119 @@ public final class ChatPreview {
             if (!localCandidates.isEmpty()) return "loc:" + localCandidates.get(0);
             if (!urlCandidates.isEmpty()) return "url:" + urlCandidates.get(0);
             return null;
+        }
+    }
+
+    private static final class ScrollSession {
+        final String ownerId;
+        final RowInfo rowInfo;
+        final List<PreviewMessage> ramMessages;
+        final boolean dark;
+        final boolean vi;
+        final int maxBubbleW;
+        int currentLimit;
+        List<PreviewMessage> currentMessages;
+        boolean loading;
+        boolean hasMore;
+
+        ScrollSession(
+            String ownerId,
+            RowInfo rowInfo,
+            List<PreviewMessage> initialMessages,
+            boolean dark,
+            boolean vi,
+            int maxBubbleW,
+            int currentLimit
+        ) {
+            this.ownerId = ownerId;
+            this.rowInfo = rowInfo;
+            this.ramMessages = initialMessages;
+            this.currentMessages = initialMessages;
+            this.dark = dark;
+            this.vi = vi;
+            this.maxBubbleW = maxBubbleW;
+            this.currentLimit = currentLimit;
+            this.hasMore = !TextUtils.isEmpty(ownerId);
+        }
+    }
+
+    private interface ScrollListener {
+        void onScrolled(PreviewScrollView sv, int scrollY);
+    }
+
+    /**
+     * ScrollView tailored for the floating Peek card: disallows ancestor intercept so Zalo's
+     * swipe-back / tab pager / overlay dismiss gestures never steal vertical scrolling.
+     */
+    private static final class PreviewScrollView extends ScrollView {
+        private final int touchSlop;
+        private float downY;
+        private boolean userInteracted;
+        private ScrollListener scrollListener;
+
+        PreviewScrollView(Context context) {
+            super(context);
+            this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        }
+
+        void setScrollListener(ScrollListener listener) {
+            this.scrollListener = listener;
+        }
+
+        boolean hasUserInteracted() {
+            return userInteracted;
+        }
+
+        void flashScrollBars() {
+            awakenScrollBars();
+        }
+
+        @Override
+        public boolean performClick() {
+            return super.performClick();
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downY = ev.getY();
+                ViewParent p = getParent();
+                if (p != null) p.requestDisallowInterceptTouchEvent(true);
+            } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                if (Math.abs(ev.getY() - downY) > touchSlop) {
+                    userInteracted = true;
+                }
+                ViewParent p = getParent();
+                if (p != null) p.requestDisallowInterceptTouchEvent(true);
+            }
+            return super.onInterceptTouchEvent(ev);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downY = ev.getY();
+                ViewParent p = getParent();
+                if (p != null) p.requestDisallowInterceptTouchEvent(true);
+            } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                if (Math.abs(ev.getY() - downY) > touchSlop) {
+                    userInteracted = true;
+                }
+                ViewParent p = getParent();
+                if (p != null) p.requestDisallowInterceptTouchEvent(true);
+            } else if (ev.getActionMasked() == MotionEvent.ACTION_UP
+                && Math.abs(ev.getY() - downY) <= touchSlop) {
+                performClick();
+            }
+            return super.onTouchEvent(ev);
+        }
+
+        @Override
+        protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+            super.onScrollChanged(l, t, oldl, oldt);
+            if (scrollListener != null) {
+                scrollListener.onScrolled(this, t);
+            }
         }
     }
 }
