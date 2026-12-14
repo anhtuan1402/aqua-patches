@@ -88,6 +88,9 @@ public final class ChatPreview {
     private static String msgSenderFieldName() { return ""; }
     private static String msgTimeFieldName() { return ""; }
     private static String msgDisplayMethodName() { return ""; }
+    private static String msgTypeFieldName() { return ""; }
+    private static String msgAttachFieldName() { return ""; }
+    private static String msgAttachTitleFieldName() { return ""; }
 
     // ---- Lifecycle hooks invoked from ConversationContextMenuView ----
 
@@ -372,7 +375,9 @@ public final class ChatPreview {
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setSingleLine(true);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
-        titleCol.addView(titleTv);
+        titleCol.addView(titleTv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
 
         TextView subtitleTv = new TextView(context);
         subtitleTv.setText(vi ? "Xem trước • Không gửi Đã xem" : "Preview • Read-only");
@@ -380,7 +385,9 @@ public final class ChatPreview {
         subtitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         subtitleTv.setSingleLine(true);
         subtitleTv.setEllipsize(TextUtils.TruncateAt.END);
-        titleCol.addView(subtitleTv);
+        titleCol.addView(subtitleTv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
 
         header.addView(titleCol, titleColLp);
         card.addView(header, new LinearLayout.LayoutParams(
@@ -533,9 +540,17 @@ public final class ChatPreview {
         bodyTv.setText(msg.text);
         bodyTv.setTextColor(dark ? 0xFFF1F4F8 : 0xFF16191D);
         bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        bodyTv.setMaxWidth(maxBubbleWidth);
+        int textMaxW = Math.max(dp(context, 120), maxBubbleWidth - dp(context, 24));
+        bodyTv.setMaxWidth(textMaxW);
         bodyTv.setLineSpacing(dp(context, 2), 1f);
-        bubble.addView(bodyTv);
+        // Must use WRAP_CONTENT explicitly: vertical LinearLayout defaults to MATCH_PARENT,
+        // which causes AOSP LinearLayout.measureVertical() to exclude bodyTv from
+        // alternativeMaxWidth when mixed with WRAP_CONTENT timeTv, collapsing the entire
+        // bubble to timeTv's width (~28dp, only 2-3 characters per line).
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        bubble.addView(bodyTv, bodyLp);
 
         if (!TextUtils.isEmpty(msg.timeLabel)) {
             TextView timeTv = new TextView(context);
@@ -748,9 +763,9 @@ public final class ChatPreview {
     }
 
     /**
-     * Produces human-readable text for a Zalo ChatContent. Text messages use Zalo's own display getter;
-     * rich messages (stickers, photos, files, links) store raw JSON in the msg field, so those are
-     * decoded into a short label or their title/caption.
+     * Produces human-readable text for a Zalo ChatContent. Text messages use Zalo's own display getter
+     * (preferring formatted mention resolution); rich messages (stickers, photos, files, links) store
+     * attachment captions or raw JSON in the msg field, so those are decoded into readable text.
      */
     private static String describeMessage(Object msgObj, String textField, boolean vi) {
         String display = null;
@@ -759,11 +774,21 @@ public final class ChatPreview {
             try {
                 Method m = msgObj.getClass().getDeclaredMethod(methodName, boolean.class);
                 m.setAccessible(true);
-                Object r = m.invoke(msgObj, Boolean.FALSE);
+                // Prefer b2(true) to resolve @mentions via Zalo's formatter; fall back to b2(false).
+                Object r = null;
+                try {
+                    r = m.invoke(msgObj, Boolean.TRUE);
+                } catch (Throwable ignored) { }
+                if (!(r instanceof String) || ((String) r).trim().isEmpty()) {
+                    r = m.invoke(msgObj, Boolean.FALSE);
+                }
                 if (r instanceof String) display = ((String) r).trim();
             } catch (Throwable ignored) { }
         }
         if (!TextUtils.isEmpty(display) && !looksLikeJson(display)) return display;
+
+        int msgType = readIntField(msgObj, msgTypeFieldName());
+        String attachCaption = readAttachmentCaption(msgObj);
 
         String raw = asString(readField(msgObj, textField));
         if (raw != null) raw = raw.trim();
@@ -772,9 +797,69 @@ public final class ChatPreview {
             String fromJson = describeJson(json, vi);
             if (!TextUtils.isEmpty(fromJson)) return fromJson;
         }
-        if (!TextUtils.isEmpty(raw)) return raw;
+        if (!TextUtils.isEmpty(attachCaption) && !looksLikeJson(attachCaption)) {
+            String prefix = typePrefixForCaption(msgType, vi);
+            return prefix != null ? prefix + attachCaption : attachCaption;
+        }
+        if (msgType == 33 || msgType == 36) {
+            return vi ? "[Tin nhắn đã thu hồi]" : "[Message recalled]";
+        }
+        if (msgType == 51 || msgType == 52) {
+            if (!TextUtils.isEmpty(raw) && !isNumericSentinel(raw)) return raw;
+            return vi ? "[Tin nhắn mã hóa đầu cuối]" : "[Encrypted message]";
+        }
+        if (!TextUtils.isEmpty(raw) && (msgType <= 0 || !isNumericSentinel(raw))) {
+            return raw;
+        }
         if (!TextUtils.isEmpty(display)) return display;
+        return fallbackLabelForType(msgType, vi);
+    }
+
+    private static String readAttachmentCaption(Object msgObj) {
+        String attachField = msgAttachFieldName();
+        String titleField = msgAttachTitleFieldName();
+        if (attachField.isEmpty() || titleField.isEmpty()) return null;
+        Object attach = readField(msgObj, attachField);
+        if (attach == null) return null;
+        String caption = asString(readField(attach, titleField));
+        return caption != null ? caption.trim() : null;
+    }
+
+    private static boolean isNumericSentinel(String s) {
+        if (s == null || s.isEmpty() || s.length() > 6) return false;
+        int i = s.charAt(0) == '-' ? 1 : 0;
+        if (i >= s.length()) return false;
+        for (; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch < '0' || ch > '9') return false;
+        }
+        return true;
+    }
+
+    private static String typePrefixForCaption(int msgType, boolean vi) {
+        if (msgType == 3) return vi ? "[Hình ảnh] " : "[Photo] ";
+        if (msgType == 4) return "[Video] ";
+        if (msgType == 19) return vi ? "[Tệp] " : "[File] ";
+        if (msgType == 12) return vi ? "[Liên kết] " : "[Link] ";
+        return null;
+    }
+
+    private static String fallbackLabelForType(int msgType, boolean vi) {
+        if (msgType == 2) return vi ? "[Tin nhắn thoại]" : "[Voice message]";
+        if (msgType == 3) return vi ? "[Hình ảnh]" : "[Photo]";
+        if (msgType == 4) return "[Video]";
+        if (msgType == 5 || msgType == 6) return "[GIF / Sticker]";
+        if (msgType == 12) return vi ? "[Liên kết]" : "[Link]";
+        if (msgType == 19) return vi ? "[Tệp]" : "[File]";
+        if (msgType == 33 || msgType == 36) {
+            return vi ? "[Tin nhắn đã thu hồi]" : "[Message recalled]";
+        }
         return vi ? "[Tin nhắn phương tiện / đính kèm]" : "[Media / Attachment]";
+    }
+
+    private static int readIntField(Object obj, String fieldName) {
+        Object val = readField(obj, fieldName);
+        return val instanceof Number ? ((Number) val).intValue() : -1;
     }
 
     private static boolean looksLikeJson(String s) {
@@ -824,6 +909,9 @@ public final class ChatPreview {
 
     private static RowInfo extractRowInfo(Context context, View highlightView, Object item) {
         RowInfo info = new RowInfo();
+        if (item != null) {
+            info.title = extractTitleFromItem(item);
+        }
         if (highlightView != null) {
             List<TextView> textViews = new ArrayList<>();
             List<ImageView> imageViews = new ArrayList<>();
@@ -852,12 +940,169 @@ public final class ChatPreview {
                     info.title = s;
                 } else if (info.timeText == null && isLikelyTimestamp(s)) {
                     info.timeText = s;
-                } else if (info.snippet == null) {
+                } else if (info.snippet == null && !s.equals(info.title)) {
                     info.snippet = s;
                 }
             }
+
+            // Zalo's main conversation rows (TabMsgCommonItemModuleView / NormalMsgModuleView)
+            // draw text & avatar via custom canvas ModulesView rather than child TextViews/ImageViews.
+            extractFromModuleView(context, highlightView, info);
         }
         return info;
+    }
+
+    private static void extractFromModuleView(Context context, View highlightView, RowInfo info) {
+        try {
+            if (info.avatarBitmap == null) {
+                Method getAvatar = findNoArgMethod(highlightView.getClass(), "getMAvatar");
+                if (getAvatar != null) {
+                    Object avatarMod = getAvatar.invoke(highlightView);
+                    if (avatarMod != null) {
+                        info.avatarBitmap = extractBitmapFromModule(avatarMod, dp(context, 48));
+                    }
+                }
+            }
+            Class<?> textModClass = null;
+            Method getTime = findNoArgMethod(highlightView.getClass(), "getMTime");
+            if (getTime != null) {
+                Object timeMod = getTime.invoke(highlightView);
+                if (timeMod != null) {
+                    textModClass = timeMod.getClass();
+                    if (info.timeText == null) {
+                        String t = extractCharSeqFromModule(timeMod);
+                        if (!TextUtils.isEmpty(t)) info.timeText = t;
+                    }
+                }
+            }
+            if (info.title == null || info.snippet == null) {
+                Method getListMod = findNoArgMethod(highlightView.getClass(), "getMListItemModule");
+                if (getListMod != null) {
+                    Object listMod = getListMod.invoke(highlightView);
+                    if (listMod != null) {
+                        List<String> texts = new ArrayList<>();
+                        for (Field f : listMod.getClass().getDeclaredFields()) {
+                            if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                            if (textModClass != null && f.getType() != textModClass) continue;
+                            f.setAccessible(true);
+                            Object sub = f.get(listMod);
+                            if (sub == null) continue;
+                            String txt = extractCharSeqFromModule(sub);
+                            if (!TextUtils.isEmpty(txt)) texts.add(txt);
+                        }
+                        for (String txt : texts) {
+                            if (info.title == null) {
+                                info.title = txt;
+                            } else if (info.snippet == null && !txt.equals(info.title)) {
+                                info.snippet = txt;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private static String extractCharSeqFromModule(Object mod) {
+        if (mod == null) return null;
+        Class<?> cls = mod.getClass();
+        while (cls != null && cls != Object.class) {
+            for (Field f : cls.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                if (CharSequence.class.isAssignableFrom(f.getType())) {
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(mod);
+                        if (v instanceof CharSequence) {
+                            String s = v.toString().trim();
+                            if (!s.isEmpty()) return s;
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            }
+            cls = cls.getSuperclass();
+        }
+        return null;
+    }
+
+    private static Bitmap extractBitmapFromModule(Object mod, int targetSizePx) {
+        Class<?> cls = mod.getClass();
+        while (cls != null && cls != Object.class) {
+            for (Field f : cls.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                Class<?> ft = f.getType();
+                if (Bitmap.class.isAssignableFrom(ft)) {
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(mod);
+                        if (v instanceof Bitmap && !((Bitmap) v).isRecycled()) {
+                            return (Bitmap) v;
+                        }
+                    } catch (Throwable ignored) { }
+                } else if (Drawable.class.isAssignableFrom(ft)) {
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(mod);
+                        if (v instanceof Drawable) {
+                            Bitmap bmp = drawableToBitmap((Drawable) v, targetSizePx);
+                            if (bmp != null) return bmp;
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            }
+            cls = cls.getSuperclass();
+        }
+        return null;
+    }
+
+    private static String extractTitleFromItem(Object item) {
+        try {
+            Object profile = findProfileObject(item, 0);
+            if (profile != null) {
+                // ContactProfile.toString() has a stable format: "ContactProfile{uid='...', dpn='...'}"
+                String ts = String.valueOf(profile);
+                int idx = ts.indexOf("dpn='");
+                if (idx >= 0) {
+                    int start = idx + 5;
+                    int end = ts.indexOf("'}", start);
+                    if (end < 0) end = ts.indexOf('\'', start);
+                    if (end > start) {
+                        String dpn = ts.substring(start, end).trim();
+                        if (!dpn.isEmpty()) return dpn;
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static Object findProfileObject(Object obj, int depth) {
+        if (obj == null || depth > 2) return null;
+        if ("com.zing.zalo.control.ContactProfile".equals(obj.getClass().getName())) return obj;
+        Class<?> cls = obj.getClass();
+        while (cls != null && cls != Object.class) {
+            for (Field f : cls.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                String tn = f.getType().getName();
+                if ("com.zing.zalo.control.ContactProfile".equals(tn)) {
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(obj);
+                        if (v != null) return v;
+                    } catch (Throwable ignored) { }
+                } else if (depth < 2 && tn.endsWith(".Conversation")) {
+                    try {
+                        f.setAccessible(true);
+                        Object conv = f.get(obj);
+                        Object nested = findProfileObject(conv, depth + 1);
+                        if (nested != null) return nested;
+                    } catch (Throwable ignored) { }
+                }
+            }
+            cls = cls.getSuperclass();
+        }
+        return null;
     }
 
     private static boolean isLikelyTimestamp(String s) {
@@ -1039,10 +1284,12 @@ public final class ChatPreview {
     // ---- Utilities ----
 
     private static boolean detectDarkMode(Context context, View highlightView, View popoverView) {
-        // Check Zalo's in-app theme via primary text luminance on the bound row first.
-        if (highlightView != null) {
+        // Check Zalo's in-app theme via primary text luminance on the bound row or native popover first.
+        View[] candidates = new View[] { highlightView, popoverView };
+        for (View root : candidates) {
+            if (root == null) continue;
             List<TextView> tvs = new ArrayList<>();
-            collectViews(highlightView, tvs, new ArrayList<>());
+            collectViews(root, tvs, new ArrayList<>());
             for (TextView tv : tvs) {
                 if (tv.getVisibility() == View.VISIBLE && !TextUtils.isEmpty(tv.getText())) {
                     int c = tv.getCurrentTextColor();

@@ -214,6 +214,9 @@ val previewChatOnLongPressPatch = patch(
         var msgSenderField = ""
         var msgTimeField = ""
         var msgDisplayMethod = ""
+        var msgTypeField = ""
+        var msgAttachField = ""
+        var msgAttachTitleField = ""
         ChatContentToStringFingerprint.matchOrNull()?.let { msgMatch ->
             val toStrMethod = msgMatch.method
             val msgDesc = toStrMethod.definingClass
@@ -254,7 +257,7 @@ val previewChatOnLongPressPatch = patch(
             // Display-text getter b2(Z)String: wraps type-specific text selection in a single try/catch
             // and starts with TextUtils.isEmpty(...) on the caption. Returns the human-readable text
             // for text messages (null for stickers/photos/files whose msg field is raw JSON).
-            msgDisplayMethod = msgMatch.classDef.methods.firstOrNull { m ->
+            val displayMethodDef = msgMatch.classDef.methods.firstOrNull { m ->
                 if (m.returnType != "Ljava/lang/String;" || m.parameterTypes.size != 1 ||
                     m.parameterTypes[0].toString() != "Z"
                 ) {
@@ -267,7 +270,31 @@ val previewChatOnLongPressPatch = patch(
                             ref.definingClass == "Landroid/text/TextUtils;" && ref.name == "isEmpty"
                         } == true
                 }
-            }?.name.orEmpty()
+            }
+            msgDisplayMethod = displayMethodDef?.name.orEmpty()
+
+            // Extract message type int field (e.g. Lh04;->p:I) and rich attachment/caption fields
+            // (e.g. Lh04;->F1:Lrf4; and Lrf4;->a:Ljava/lang/String;) directly from b2(Z).
+            displayMethodDef?.implementation?.instructions?.toList()?.let { b2Insns ->
+                msgTypeField = b2Insns
+                    .filter { it.opcode == Opcode.IGET }
+                    .map { (it as ReferenceInstruction).reference as FieldReference }
+                    .firstOrNull { it.definingClass == msgDesc && it.type == "I" }
+                    ?.name.orEmpty()
+
+                val attachRef = b2Insns
+                    .filter { it.opcode == Opcode.IGET_OBJECT }
+                    .map { (it as ReferenceInstruction).reference as FieldReference }
+                    .firstOrNull { it.definingClass == msgDesc && it.type != "Ljava/lang/String;" }
+                if (attachRef != null) {
+                    msgAttachField = attachRef.name
+                    msgAttachTitleField = b2Insns
+                        .filter { it.opcode == Opcode.IGET_OBJECT }
+                        .map { (it as ReferenceInstruction).reference as FieldReference }
+                        .firstOrNull { it.definingClass == attachRef.type && it.type == "Ljava/lang/String;" }
+                        ?.name.orEmpty()
+                }
+            }
         }
 
         // Bake resolved obfuscated symbol names into ChatPreview.
@@ -299,6 +326,9 @@ val previewChatOnLongPressPatch = patch(
         bake("msgSenderFieldName", msgSenderField)
         bake("msgTimeFieldName", msgTimeField)
         bake("msgDisplayMethodName", msgDisplayMethod)
+        bake("msgTypeFieldName", msgTypeField)
+        bake("msgAttachFieldName", msgAttachField)
+        bake("msgAttachTitleFieldName", msgAttachTitleField)
 
         // Hook enter animation: if ChatPreview renders the Peek & Pop preview, skip default enter.
         enterMethod.addInstructions(
