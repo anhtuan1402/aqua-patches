@@ -1,3 +1,9 @@
+## [1.12.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.2...v1.12.0) (2026-12-14)
+
+### ✨ New Features
+
+* **Zalo:** improve chat preview scrolling and load older messages on scroll ([ab82195](https://github.com/anhtuan1402/aqua-patches/commit/ab821958a3a7745fe6704a90e142f0bd99bd9fea))
+
 ## [1.11.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.1...v1.11.2) (2026-12-14)
 
 ### 🐛 Bug Fixes
