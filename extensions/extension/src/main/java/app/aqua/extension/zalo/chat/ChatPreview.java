@@ -4,9 +4,14 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -17,6 +22,7 @@ import android.os.Build;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -33,15 +39,25 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import app.aqua.extension.zalo.settings.AquaPrefs;
 import app.aqua.extension.zalo.shared.ZaloEnv;
@@ -50,15 +66,15 @@ import app.aqua.extension.zalo.shared.ZaloEnv;
  * iPhone-style Peek & Pop chat preview on long press in Zalo's conversation list
  * (both Messages tab and Stranger Messages).
  *
- * Completely read-only: reads only from Zalo's in-memory message cache without opening
- * the conversation or triggering any seen/read/typing network events.
+ * Completely read-only: reads only from Zalo's in-memory message cache and local SQLite cache
+ * without opening the conversation or triggering any seen/read/typing network events.
  */
 @SuppressWarnings("unused")
 public final class ChatPreview {
     private static final String TAG = "AquaZaloPreview";
     private static final int PREVIEW_CARD_TAG = 0x7E5A7401;
     private static final int BLUR_OVERLAY_TAG = 0x7E5A7402;
-    private static final int MAX_MESSAGES = 20;
+    private static final int MAX_MESSAGES = 40;
 
     private static final WeakHashMap<Object, List<WeakReference<View>>> BLURRED_VIEWS =
         new WeakHashMap<>();
@@ -66,6 +82,15 @@ public final class ChatPreview {
         new WeakHashMap<>();
     private static final WeakHashMap<Object, WeakReference<View>> BLUR_OVERLAYS =
         new WeakHashMap<>();
+
+    private static final ExecutorService MEDIA_EXECUTOR = Executors.newFixedThreadPool(3);
+    private static final LruCache<String, Bitmap> MEDIA_BITMAP_CACHE =
+        new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+            @Override
+            protected int sizeOf(String key, Bitmap value) {
+                return value.getByteCount();
+            }
+        };
 
     private ChatPreview() { }
 
@@ -91,6 +116,19 @@ public final class ChatPreview {
     private static String msgTypeFieldName() { return ""; }
     private static String msgAttachFieldName() { return ""; }
     private static String msgAttachTitleFieldName() { return ""; }
+    private static String msgLocalPathFieldName() { return ""; }
+    private static String msgThumbFieldName() { return ""; }
+    private static String msgHrefFieldName() { return ""; }
+    private static String msgAttachThumbFieldName() { return ""; }
+    private static String msgAttachHrefFieldName() { return ""; }
+    private static String msgAttachDescFieldName() { return ""; }
+    private static String msgAttachActionFieldName() { return ""; }
+    private static String msgAttachParamsFieldName() { return ""; }
+    private static String msgThumbPathMethodName() { return ""; }
+    private static String msgAltThumbMethodName() { return ""; }
+    private static String msgRichThumbMethodName() { return ""; }
+    private static String msgRichHrefMethodName() { return ""; }
+    private static String msgMediaSizeMethodName() { return ""; }
 
     // ---- Lifecycle hooks invoked from ConversationContextMenuView ----
 
@@ -155,14 +193,14 @@ public final class ChatPreview {
             int bottomInset = getBottomInset(rootGroup, context);
 
             int sideMargin = dp(context, 16);
-            int verticalPad = dp(context, 12);
-            int cardMenuGap = dp(context, 12);
+            int verticalPad = dp(context, 10);
+            int cardMenuGap = dp(context, 10);
             int contentW = Math.max(dp(context, 240), screenW - padL - padR);
             int cardWidth = Math.max(dp(context, 240), contentW - sideMargin * 2);
 
             int safeTop = Math.max(topInset, padT) + verticalPad;
             int safeBottom = screenH - Math.max(bottomInset, padB) - verticalPad;
-            int safeHeight = Math.max(dp(context, 300), safeBottom - safeTop);
+            int safeHeight = Math.max(dp(context, 320), safeBottom - safeTop);
 
             // Reset any row-relative Y translation or clipped height Zalo's e7() set before calling us,
             // then measure the popover at its natural size.
@@ -183,13 +221,13 @@ public final class ChatPreview {
             );
             int popoverW = popoverView.getMeasuredWidth();
             int popoverH = popoverView.getMeasuredHeight();
-            if (popoverH <= 0) popoverH = dp(context, 220);
+            if (popoverH <= 0) popoverH = dp(context, 210);
 
-            int minCardH = dp(context, 180);
+            int minCardH = dp(context, 200);
             int maxPopH = Math.max(dp(context, 140), safeHeight - minCardH - cardMenuGap);
             int effectivePopH = Math.min(popoverH, maxPopH);
             int maxCardH = Math.max(minCardH, safeHeight - effectivePopH - cardMenuGap);
-            int desiredCardH = Math.round(screenH * 0.48f);
+            int desiredCardH = Math.round(screenH * 0.58f);
             int cardHeight = Math.max(minCardH, Math.min(desiredCardH, maxCardH));
 
             int totalBlockH = cardHeight + cardMenuGap + effectivePopH;
@@ -216,8 +254,7 @@ public final class ChatPreview {
             }
             PREVIEW_CARDS.put(menuView, new WeakReference<>(previewCard));
 
-            // Position & style Zalo's native action popover directly beneath the preview card
-            // using the exact same FrameLayout margins (no fragile window-coordinate translation).
+            // Position & style Zalo's native action popover directly beneath the preview card.
             styleAndPositionPopover(
                 context, popoverView, previewCard, popLp, sideMargin,
                 cardTopMargin, cardHeight, cardMenuGap, popoverH, maxPopH, safeBottom
@@ -326,7 +363,6 @@ public final class ChatPreview {
         int borderColor = dark ? 0x30FFFFFF : 0x22000000;
         int titleColor = dark ? 0xFFF2F4F8 : 0xFF14171A;
         int badgeColor = dark ? 0xFF5BA4FF : 0xFF0068FF;
-        int mutedColor = dark ? 0xFF8E95A0 : 0xFF6B7685;
 
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -353,11 +389,11 @@ public final class ChatPreview {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(headerBg);
-        header.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10));
+        header.setPadding(dp(context, 14), dp(context, 9), dp(context, 14), dp(context, 9));
 
         View avatarView = buildAvatarView(context, rowInfo, dark);
         LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(
-            dp(context, 38), dp(context, 38)
+            dp(context, 36), dp(context, 36)
         );
         avatarLp.setMarginEnd(dp(context, 10));
         header.addView(avatarView, avatarLp);
@@ -371,7 +407,7 @@ public final class ChatPreview {
         TextView titleTv = new TextView(context);
         titleTv.setText(!TextUtils.isEmpty(rowInfo.title) ? rowInfo.title : (vi ? "Đoạn chat" : "Conversation"));
         titleTv.setTextColor(titleColor);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setSingleLine(true);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -382,7 +418,7 @@ public final class ChatPreview {
         TextView subtitleTv = new TextView(context);
         subtitleTv.setText(vi ? "Xem trước • Không gửi Đã xem" : "Preview • Read-only");
         subtitleTv.setTextColor(badgeColor);
-        subtitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        subtitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         subtitleTv.setSingleLine(true);
         subtitleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(subtitleTv, new LinearLayout.LayoutParams(
@@ -411,11 +447,11 @@ public final class ChatPreview {
         LinearLayout msgContainer = new LinearLayout(context);
         msgContainer.setOrientation(LinearLayout.VERTICAL);
         msgContainer.setGravity(Gravity.BOTTOM);
-        msgContainer.setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12));
+        msgContainer.setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10));
 
         int maxBubbleW = Math.round(cardWidth * 0.78f);
 
-        populateBubbles(context, msgContainer, rowInfo, messages, dark, vi, maxBubbleW, mutedColor);
+        populateBubbles(context, msgContainer, rowInfo, messages, dark, vi, maxBubbleW);
 
         scrollView.addView(msgContainer, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -426,26 +462,52 @@ public final class ChatPreview {
 
         scrollView.post(() -> scrollView.fullScroll(View.FOCUS_DOWN));
 
-        // If the thread wasn't in RAM cache, query Zalo's local SQLite cache off the main thread
-        // (100% local read-only; no network request or read receipt).
-        if (messages.isEmpty() && !TextUtils.isEmpty(ownerId)) {
+        // Always query Zalo's local SQLite cache off the main thread whenever RAM cache has fewer
+        // than MAX_MESSAGES (unopened threads typically only have 1-2 snippet messages in RAM).
+        if (!TextUtils.isEmpty(ownerId) && messages.size() < MAX_MESSAGES) {
+            final int initialCount = messages.size();
             WeakReference<LinearLayout> containerRef = new WeakReference<>(msgContainer);
             WeakReference<ScrollView> scrollRef = new WeakReference<>(scrollView);
             new Thread(() -> {
                 List<PreviewMessage> loaded = loadLocalDbMessages(ownerId, vi);
                 if (loaded.isEmpty()) return;
+                List<PreviewMessage> merged = mergeMessages(loaded, messages);
+                if (merged.size() <= initialCount && initialCount > 0) return;
                 ScrollView sv = scrollRef.get();
                 LinearLayout mc = containerRef.get();
                 if (sv == null || mc == null) return;
                 sv.post(() -> {
                     if (!sv.isAttachedToWindow()) return;
                     mc.removeAllViews();
-                    populateBubbles(context, mc, rowInfo, loaded, dark, vi, maxBubbleW, mutedColor);
+                    populateBubbles(context, mc, rowInfo, merged, dark, vi, maxBubbleW);
                     sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
                 });
             }, "aqua-zalo-preview").start();
         }
         return card;
+    }
+
+    private static List<PreviewMessage> mergeMessages(
+        List<PreviewMessage> primary,
+        List<PreviewMessage> secondary
+    ) {
+        List<PreviewMessage> out = new ArrayList<>(primary.size() + secondary.size());
+        out.addAll(primary);
+        for (PreviewMessage m : secondary) {
+            boolean dup = false;
+            for (PreviewMessage p : primary) {
+                if (p.timestamp > 0 && p.timestamp == m.timestamp && TextUtils.equals(p.text, m.text)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) out.add(m);
+        }
+        Collections.sort(out, (a, b) -> Long.compare(a.timestamp, b.timestamp));
+        if (out.size() > MAX_MESSAGES) {
+            return new ArrayList<>(out.subList(out.size() - MAX_MESSAGES, out.size()));
+        }
+        return out;
     }
 
     private static void populateBubbles(
@@ -455,25 +517,24 @@ public final class ChatPreview {
         List<PreviewMessage> messages,
         boolean dark,
         boolean vi,
-        int maxBubbleW,
-        int mutedColor
+        int maxBubbleW
     ) {
         if (!messages.isEmpty()) {
             for (int i = 0; i < messages.size(); i++) {
                 PreviewMessage msg = messages.get(i);
-                View bubbleRow = buildMessageBubble(context, msg, dark, maxBubbleW);
+                View bubbleRow = buildMessageBubble(context, msg, dark, vi, maxBubbleW);
                 LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 );
-                rowLp.topMargin = i == 0 ? 0 : dp(context, 6);
+                rowLp.topMargin = i == 0 ? 0 : dp(context, 5);
                 msgContainer.addView(bubbleRow, rowLp);
             }
         } else {
             String fallbackText = !TextUtils.isEmpty(rowInfo.snippet)
                 ? rowInfo.snippet
                 : (vi ? "Chưa có tin nhắn" : "No messages yet");
-            PreviewMessage fallback = new PreviewMessage(fallbackText, false, rowInfo.timeText);
-            msgContainer.addView(buildMessageBubble(context, fallback, dark, maxBubbleW),
+            PreviewMessage fallback = PreviewMessage.text(fallbackText, false, rowInfo.timeText, 0L);
+            msgContainer.addView(buildMessageBubble(context, fallback, dark, vi, maxBubbleW),
                 new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ));
@@ -502,7 +563,7 @@ public final class ChatPreview {
         initial.setText(letter);
         initial.setGravity(Gravity.CENTER);
         initial.setTextColor(Color.WHITE);
-        initial.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        initial.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         initial.setTypeface(Typeface.DEFAULT_BOLD);
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
@@ -515,48 +576,88 @@ public final class ChatPreview {
         Context context,
         PreviewMessage msg,
         boolean dark,
+        boolean vi,
         int maxBubbleWidth
     ) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(msg.outgoing ? Gravity.END : Gravity.START);
 
+        boolean stickerOnly = msg.mediaKind == MediaKind.STICKER_GIF && msg.hasVisualMedia();
+
         LinearLayout bubble = new LinearLayout(context);
         bubble.setOrientation(LinearLayout.VERTICAL);
-        bubble.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 7));
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(context, 16));
-        if (msg.outgoing) {
-            bg.setColor(dark ? 0xFF1B4D7A : 0xFFD5F1FF);
-            bg.setStroke(dp(context, 1) / 2, dark ? 0x33FFFFFF : 0x1A0068FF);
+        if (stickerOnly) {
+            bubble.setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4));
         } else {
-            bg.setColor(dark ? 0xFF25282E : 0xFFFFFFFF);
-            bg.setStroke(dp(context, 1) / 2, dark ? 0x22FFFFFF : 0x14000000);
+            bubble.setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 6));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(context, 15));
+            if (msg.outgoing) {
+                bg.setColor(dark ? 0xFF1B4D7A : 0xFFD5F1FF);
+                bg.setStroke(Math.max(1, dp(context, 1) / 2), dark ? 0x33FFFFFF : 0x1A0068FF);
+            } else {
+                bg.setColor(dark ? 0xFF25282E : 0xFFFFFFFF);
+                bg.setStroke(Math.max(1, dp(context, 1) / 2), dark ? 0x22FFFFFF : 0x14000000);
+            }
+            bubble.setBackground(bg);
         }
-        bubble.setBackground(bg);
 
-        TextView bodyTv = new TextView(context);
-        bodyTv.setText(msg.text);
-        bodyTv.setTextColor(dark ? 0xFFF1F4F8 : 0xFF16191D);
-        bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        int textMaxW = Math.max(dp(context, 120), maxBubbleWidth - dp(context, 24));
-        bodyTv.setMaxWidth(textMaxW);
-        bodyTv.setLineSpacing(dp(context, 2), 1f);
-        // Must use WRAP_CONTENT explicitly: vertical LinearLayout defaults to MATCH_PARENT,
-        // which causes AOSP LinearLayout.measureVertical() to exclude bodyTv from
-        // alternativeMaxWidth when mixed with WRAP_CONTENT timeTv, collapsing the entire
-        // bubble to timeTv's width (~28dp, only 2-3 characters per line).
-        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        bubble.addView(bodyTv, bodyLp);
+        int contentMaxW = Math.max(dp(context, 140), maxBubbleWidth - dp(context, 22));
+        int primaryTextColor = dark ? 0xFFF1F4F8 : 0xFF16191D;
+        int secondaryTextColor = dark ? 0xFFB0BAC8 : 0xFF5A6778;
+
+        // Render visual/rich attachment content when present.
+        if (msg.mediaKind == MediaKind.PHOTO || msg.mediaKind == MediaKind.VIDEO) {
+            View mediaFrame = buildPhotoOrVideoView(context, msg, dark, vi, contentMaxW);
+            bubble.addView(mediaFrame);
+        } else if (msg.mediaKind == MediaKind.STICKER_GIF) {
+            if (msg.hasVisualMedia()) {
+                View stickerFrame = buildStickerOrGifView(context, msg, dark);
+                bubble.addView(stickerFrame);
+            }
+        } else if (msg.mediaKind == MediaKind.FILE) {
+            View fileCard = buildFileCardView(context, msg, dark, vi, contentMaxW, primaryTextColor, secondaryTextColor);
+            bubble.addView(fileCard);
+        } else if (msg.mediaKind == MediaKind.VOICE) {
+            View voiceRow = buildVoiceRowView(context, msg, dark, vi, primaryTextColor);
+            bubble.addView(voiceRow);
+        } else if (msg.mediaKind == MediaKind.LINK) {
+            View linkCard = buildLinkCardView(context, msg, dark, contentMaxW, primaryTextColor, secondaryTextColor);
+            bubble.addView(linkCard);
+        }
+
+        // Show message text or caption below media (skip redundant placeholder text when rich card already shows it).
+        boolean showText = !TextUtils.isEmpty(msg.text)
+            && msg.mediaKind != MediaKind.FILE
+            && msg.mediaKind != MediaKind.VOICE
+            && msg.mediaKind != MediaKind.LINK
+            && !(msg.mediaKind == MediaKind.STICKER_GIF && msg.hasVisualMedia());
+        if (showText) {
+            TextView bodyTv = new TextView(context);
+            bodyTv.setText(msg.text);
+            bodyTv.setTextColor(primaryTextColor);
+            bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            bodyTv.setMaxWidth(contentMaxW);
+            bodyTv.setLineSpacing(dp(context, 1), 1f);
+            // Must use WRAP_CONTENT explicitly: vertical LinearLayout defaults to MATCH_PARENT,
+            // which causes AOSP LinearLayout.measureVertical() to exclude bodyTv from
+            // alternativeMaxWidth when mixed with WRAP_CONTENT timeTv, collapsing the entire
+            // bubble to timeTv's width (~28dp, only 2-3 characters per line).
+            LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            if (msg.mediaKind == MediaKind.PHOTO || msg.mediaKind == MediaKind.VIDEO) {
+                bodyLp.topMargin = dp(context, 6);
+            }
+            bubble.addView(bodyTv, bodyLp);
+        }
 
         if (!TextUtils.isEmpty(msg.timeLabel)) {
             TextView timeTv = new TextView(context);
             timeTv.setText(msg.timeLabel);
             timeTv.setTextColor(dark ? 0x99CBD4E0 : 0x88526070);
-            timeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            timeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
             LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             );
@@ -569,6 +670,501 @@ public final class ChatPreview {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
         return row;
+    }
+
+    private static View buildPhotoOrVideoView(
+        Context context,
+        PreviewMessage msg,
+        boolean dark,
+        boolean vi,
+        int contentMaxW
+    ) {
+        int mediaW = Math.min(contentMaxW, dp(context, 224));
+        int mediaH;
+        if (msg.mediaWidth > 0 && msg.mediaHeight > 0) {
+            float ratio = (float) msg.mediaHeight / (float) msg.mediaWidth;
+            mediaH = Math.round(mediaW * ratio);
+            mediaH = Math.max(dp(context, 96), Math.min(dp(context, 196), mediaH));
+        } else {
+            mediaH = dp(context, 146);
+        }
+
+        FrameLayout frame = new FrameLayout(context);
+        float radius = dp(context, 12);
+        GradientDrawable placeholderBg = new GradientDrawable();
+        placeholderBg.setColor(dark ? 0xFF2D3139 : 0xFFD9E2EC);
+        placeholderBg.setCornerRadius(radius);
+        frame.setBackground(placeholderBg);
+        frame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        frame.setClipToOutline(true);
+
+        // Subtle placeholder label visible until the thumbnail bitmap finishes loading.
+        TextView placeholderLabel = new TextView(context);
+        placeholderLabel.setText(
+            msg.mediaKind == MediaKind.VIDEO
+                ? "Video"
+                : (vi ? "Hình ảnh" : "Photo")
+        );
+        placeholderLabel.setTextColor(dark ? 0xAAAEB7C4 : 0xAA5A6878);
+        placeholderLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        placeholderLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        placeholderLabel.setGravity(Gravity.CENTER);
+        frame.addView(placeholderLabel, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        ImageView imageView = new ImageView(context);
+        imageView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        frame.addView(imageView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        if (msg.mediaKind == MediaKind.VIDEO) {
+            View playBadge = buildPlayBadgeView(context, dp(context, 38));
+            FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(
+                dp(context, 38), dp(context, 38), Gravity.CENTER
+            );
+            frame.addView(playBadge, playLp);
+
+            if (!TextUtils.isEmpty(msg.durationLabel)) {
+                TextView durTv = new TextView(context);
+                durTv.setText(msg.durationLabel);
+                durTv.setTextColor(Color.WHITE);
+                durTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                durTv.setTypeface(Typeface.DEFAULT_BOLD);
+                durTv.setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2));
+                GradientDrawable pill = new GradientDrawable();
+                pill.setColor(0x99000000);
+                pill.setCornerRadius(dp(context, 8));
+                durTv.setBackground(pill);
+                FrameLayout.LayoutParams durLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.END
+                );
+                durLp.setMargins(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6));
+                frame.addView(durTv, durLp);
+            }
+        }
+
+        loadMediaBitmapAsync(imageView, placeholderLabel, msg, mediaW, mediaH);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(mediaW, mediaH);
+        frame.setLayoutParams(lp);
+        return frame;
+    }
+
+    private static View buildStickerOrGifView(
+        Context context,
+        PreviewMessage msg,
+        boolean dark
+    ) {
+        int size = dp(context, 112);
+        FrameLayout frame = new FrameLayout(context);
+        float radius = dp(context, 12);
+        frame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        frame.setClipToOutline(true);
+
+        TextView placeholder = new TextView(context);
+        placeholder.setText(msg.isGif ? "GIF" : "Sticker");
+        placeholder.setTextColor(dark ? 0xAAAEB7C4 : 0xAA5A6878);
+        placeholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        placeholder.setTypeface(Typeface.DEFAULT_BOLD);
+        placeholder.setGravity(Gravity.CENTER);
+        GradientDrawable phBg = new GradientDrawable();
+        phBg.setColor(dark ? 0x552D3139 : 0x55D9E2EC);
+        phBg.setCornerRadius(radius);
+        placeholder.setBackground(phBg);
+        frame.addView(placeholder, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        ImageView imageView = new ImageView(context);
+        imageView.setScaleType(msg.isGif ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        frame.addView(imageView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        if (msg.isGif) {
+            TextView gifBadge = new TextView(context);
+            gifBadge.setText("GIF");
+            gifBadge.setTextColor(Color.WHITE);
+            gifBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            gifBadge.setTypeface(Typeface.DEFAULT_BOLD);
+            gifBadge.setPadding(dp(context, 5), dp(context, 1), dp(context, 5), dp(context, 1));
+            GradientDrawable pill = new GradientDrawable();
+            pill.setColor(0x99000000);
+            pill.setCornerRadius(dp(context, 6));
+            gifBadge.setBackground(pill);
+            FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END
+            );
+            bLp.setMargins(dp(context, 5), dp(context, 5), dp(context, 5), dp(context, 5));
+            frame.addView(gifBadge, bLp);
+        }
+
+        loadMediaBitmapAsync(imageView, placeholder, msg, size, size);
+        frame.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        return frame;
+    }
+
+    private static View buildFileCardView(
+        Context context,
+        PreviewMessage msg,
+        boolean dark,
+        boolean vi,
+        int contentMaxW,
+        int primaryTextColor,
+        int secondaryTextColor
+    ) {
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.HORIZONTAL);
+        container.setGravity(Gravity.CENTER_VERTICAL);
+        container.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        String ext = !TextUtils.isEmpty(msg.fileExt) ? msg.fileExt.toUpperCase(Locale.ROOT) : "FILE";
+        if (ext.length() > 4) ext = ext.substring(0, 4);
+
+        TextView badge = new TextView(context);
+        badge.setText(ext);
+        badge.setGravity(Gravity.CENTER);
+        badge.setTextColor(Color.WHITE);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, ext.length() >= 4 ? 9.5f : 11f);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setCornerRadius(dp(context, 10));
+        badgeBg.setColor(colorForFileExt(ext));
+        badge.setBackground(badgeBg);
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(context, 38), dp(context, 38));
+        badgeLp.setMarginEnd(dp(context, 10));
+        container.addView(badge, badgeLp);
+
+        LinearLayout infoCol = new LinearLayout(context);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+        infoCol.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        int textMaxW = Math.max(dp(context, 100), contentMaxW - dp(context, 52));
+
+        TextView nameTv = new TextView(context);
+        nameTv.setText(!TextUtils.isEmpty(msg.text) ? msg.text : (vi ? "Tệp đính kèm" : "Attachment"));
+        nameTv.setTextColor(primaryTextColor);
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        nameTv.setMaxLines(2);
+        nameTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        nameTv.setMaxWidth(textMaxW);
+        infoCol.addView(nameTv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        if (!TextUtils.isEmpty(msg.subLabel)) {
+            TextView subTv = new TextView(context);
+            subTv.setText(msg.subLabel);
+            subTv.setTextColor(secondaryTextColor);
+            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            subTv.setSingleLine(true);
+            subTv.setMaxWidth(textMaxW);
+            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            subLp.topMargin = dp(context, 2);
+            infoCol.addView(subTv, subLp);
+        }
+
+        container.addView(infoCol);
+        return container;
+    }
+
+    private static View buildVoiceRowView(
+        Context context,
+        PreviewMessage msg,
+        boolean dark,
+        boolean vi,
+        int primaryTextColor
+    ) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        View playBtn = buildPlayBadgeView(context, dp(context, 26));
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(dp(context, 26), dp(context, 26));
+        pLp.setMarginEnd(dp(context, 8));
+        row.addView(playBtn, pLp);
+
+        View waveView = new View(context);
+        waveView.setBackground(new WaveformDrawable(dark ? 0xFF8EC5FF : 0xFF0068FF));
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(dp(context, 86), dp(context, 22));
+        wLp.setMarginEnd(dp(context, 8));
+        row.addView(waveView, wLp);
+
+        TextView durTv = new TextView(context);
+        durTv.setText(!TextUtils.isEmpty(msg.durationLabel)
+            ? msg.durationLabel
+            : (vi ? "Thoại" : "Voice"));
+        durTv.setTextColor(primaryTextColor);
+        durTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        durTv.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(durTv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        return row;
+    }
+
+    private static View buildLinkCardView(
+        Context context,
+        PreviewMessage msg,
+        boolean dark,
+        int contentMaxW,
+        int primaryTextColor,
+        int secondaryTextColor
+    ) {
+        LinearLayout col = new LinearLayout(context);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        if (msg.hasVisualMedia()) {
+            int imgW = Math.min(contentMaxW, dp(context, 210));
+            int imgH = dp(context, 108);
+            FrameLayout imgFrame = new FrameLayout(context);
+            float radius = dp(context, 10);
+            GradientDrawable phBg = new GradientDrawable();
+            phBg.setColor(dark ? 0xFF2D3139 : 0xFFD9E2EC);
+            phBg.setCornerRadius(radius);
+            imgFrame.setBackground(phBg);
+            imgFrame.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+                }
+            });
+            imgFrame.setClipToOutline(true);
+
+            ImageView iv = new ImageView(context);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            imgFrame.addView(iv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+            loadMediaBitmapAsync(iv, null, msg, imgW, imgH);
+
+            LinearLayout.LayoutParams imgLp = new LinearLayout.LayoutParams(imgW, imgH);
+            imgLp.bottomMargin = dp(context, 6);
+            col.addView(imgFrame, imgLp);
+        }
+
+        if (!TextUtils.isEmpty(msg.text)) {
+            TextView titleTv = new TextView(context);
+            titleTv.setText(msg.text);
+            titleTv.setTextColor(primaryTextColor);
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setMaxLines(2);
+            titleTv.setEllipsize(TextUtils.TruncateAt.END);
+            titleTv.setMaxWidth(contentMaxW);
+            col.addView(titleTv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+        }
+
+        if (!TextUtils.isEmpty(msg.subLabel)) {
+            TextView urlTv = new TextView(context);
+            urlTv.setText(msg.subLabel);
+            urlTv.setTextColor(dark ? 0xFF7CB7FF : 0xFF0068FF);
+            urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            urlTv.setMaxLines(2);
+            urlTv.setEllipsize(TextUtils.TruncateAt.END);
+            urlTv.setMaxWidth(contentMaxW);
+            LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            uLp.topMargin = dp(context, 2);
+            col.addView(urlTv, uLp);
+        }
+        return col;
+    }
+
+    private static View buildPlayBadgeView(Context context, int sizePx) {
+        View v = new View(context);
+        v.setBackground(new PlayIconDrawable());
+        return v;
+    }
+
+    private static int colorForFileExt(String ext) {
+        if ("PDF".equals(ext)) return 0xFFE53935;
+        if ("DOC".equals(ext) || "DOCX".equals(ext)) return 0xFF1E88E5;
+        if ("XLS".equals(ext) || "XLSX".equals(ext) || "CSV".equals(ext)) return 0xFF43A047;
+        if ("PPT".equals(ext) || "PPTX".equals(ext)) return 0xFFF4511E;
+        if ("ZIP".equals(ext) || "RAR".equals(ext) || "7Z".equals(ext)) return 0xFFFB8C00;
+        if ("APK".equals(ext)) return 0xFF00897B;
+        if ("MP3".equals(ext) || "M4A".equals(ext) || "WAV".equals(ext)) return 0xFF8E24AA;
+        return 0xFF0068FF;
+    }
+
+    // ---- Async Media Bitmap Loading (Local Files, Zalo Disk Cache, Remote Thumbnails) ----
+
+    private static void loadMediaBitmapAsync(
+        ImageView targetView,
+        View placeholderView,
+        PreviewMessage msg,
+        int reqW,
+        int reqH
+    ) {
+        String cacheKey = msg.mediaCacheKey();
+        if (TextUtils.isEmpty(cacheKey)) return;
+
+        Bitmap cached = MEDIA_BITMAP_CACHE.get(cacheKey);
+        if (cached != null && !cached.isRecycled()) {
+            targetView.setImageBitmap(cached);
+            if (placeholderView != null) placeholderView.setVisibility(View.GONE);
+            return;
+        }
+
+        targetView.setTag(cacheKey);
+        targetView.setAlpha(0f);
+        WeakReference<ImageView> ivRef = new WeakReference<>(targetView);
+        WeakReference<View> phRef = new WeakReference<>(placeholderView);
+
+        MEDIA_EXECUTOR.execute(() -> {
+            Bitmap bmp = resolveMediaBitmap(msg, reqW, reqH);
+            if (bmp == null || bmp.isRecycled()) return;
+            MEDIA_BITMAP_CACHE.put(cacheKey, bmp);
+
+            ImageView iv = ivRef.get();
+            if (iv == null) return;
+            iv.post(() -> {
+                if (!iv.isAttachedToWindow() || !cacheKey.equals(iv.getTag())) return;
+                iv.setImageBitmap(bmp);
+                iv.animate().alpha(1f).setDuration(140L).start();
+                View ph = phRef.get();
+                if (ph != null) ph.setVisibility(View.GONE);
+            });
+        });
+    }
+
+    private static Bitmap resolveMediaBitmap(PreviewMessage msg, int reqW, int reqH) {
+        // 1. Check already-resolved local file paths first (instant, works offline & E2EE).
+        for (String path : msg.localCandidates) {
+            Bitmap bmp = decodeLocalBitmap(path, reqW, reqH);
+            if (bmp != null) return bmp;
+        }
+
+        // 2. Ask Zalo's Y0() / c2() off the main thread (queries /zalo/img_manager/temporary/ cache).
+        if (msg.rawMsgObj != null) {
+            String y0 = invokeNoArgString(msg.rawMsgObj, msgThumbPathMethodName());
+            Bitmap bmp = decodeLocalBitmap(y0, reqW, reqH);
+            if (bmp != null) return bmp;
+
+            String c2 = invokeNoArgString(msg.rawMsgObj, msgAltThumbMethodName());
+            if (!TextUtils.isEmpty(c2)) {
+                if (c2.startsWith("http://") || c2.startsWith("https://")) {
+                    Bitmap net = downloadBitmap(c2, reqW, reqH);
+                    if (net != null) return net;
+                } else {
+                    Bitmap loc = decodeLocalBitmap(c2, reqW, reqH);
+                    if (loc != null) return loc;
+                }
+            }
+        }
+
+        // 3. Fetch remote thumbnail/image URLs over HTTPS if not yet cached locally.
+        for (String url : msg.urlCandidates) {
+            Bitmap net = downloadBitmap(url, reqW, reqH);
+            if (net != null) return net;
+        }
+        return null;
+    }
+
+    private static Bitmap decodeLocalBitmap(String path, int reqW, int reqH) {
+        if (TextUtils.isEmpty(path)) return null;
+        try {
+            String cleanPath = path.startsWith("file://") ? path.substring(7) : path;
+            File f = new File(cleanPath);
+            if (!f.exists() || !f.isFile() || f.length() <= 0) return null;
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(cleanPath, opts);
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
+
+            opts.inSampleSize = computeSampleSize(opts.outWidth, opts.outHeight, reqW, reqH);
+            opts.inJustDecodeBounds = false;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeFile(cleanPath, opts);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Bitmap downloadBitmap(String urlStr, int reqW, int reqH) {
+        if (TextUtils.isEmpty(urlStr) || (!urlStr.startsWith("http://") && !urlStr.startsWith("https://"))) {
+            return null;
+        }
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(5000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "Zalo/26.12.01 (Android)");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 400) return null;
+
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            try (InputStream is = conn.getInputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                int total = 0;
+                while ((n = is.read(buf)) != -1) {
+                    total += n;
+                    if (total > 4 * 1024 * 1024) return null; // Cap thumbnail decode at 4 MB
+                    baos.write(buf, 0, n);
+                }
+            }
+            byte[] data = baos.toByteArray();
+            if (data.length == 0) return null;
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
+
+            opts.inSampleSize = computeSampleSize(opts.outWidth, opts.outHeight, reqW, reqH);
+            opts.inJustDecodeBounds = false;
+            return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static int computeSampleSize(int w, int h, int reqW, int reqH) {
+        int targetW = Math.max(200, reqW * 2);
+        int targetH = Math.max(200, reqH * 2);
+        int inSample = 1;
+        while ((w / (inSample * 2)) >= targetW && (h / (inSample * 2)) >= targetH) {
+            inSample *= 2;
+        }
+        return inSample;
     }
 
     private static void styleAndPositionPopover(
@@ -597,7 +1193,7 @@ public final class ChatPreview {
 
         // If the RecyclerView inside PopoverView finishes laying out taller than initially measured
         // and would overflow safeBottom, trim previewCard height slightly and keep the exact gap.
-        final int minCardH = dp(context, 160);
+        final int minCardH = dp(context, 180);
         popoverView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
@@ -725,7 +1321,7 @@ public final class ChatPreview {
                 long firstTs = readLongField(snapshot.get(0), timeField);
                 long lastTs = readLongField(snapshot.get(snapshot.size() - 1), timeField);
                 if (firstTs > lastTs) {
-                    java.util.Collections.reverse(snapshot);
+                    Collections.reverse(snapshot);
                 }
             }
             convertMessages(snapshot, result, vi);
@@ -746,52 +1342,248 @@ public final class ChatPreview {
         String selfUid = ZaloEnv.currentAccount();
         SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
         for (Object msgObj : rawItems) {
-            String text = describeMessage(msgObj, textField, vi);
-            if (TextUtils.isEmpty(text)) continue;
             String sender = !senderField.isEmpty() ? asString(readField(msgObj, senderField)) : null;
             boolean outgoing = selfUid != null && !selfUid.isEmpty() && selfUid.equals(sender);
 
-            String timeLabel = "";
-            if (!timeField.isEmpty()) {
-                long ts = readLongField(msgObj, timeField);
-                if (ts > 0L) {
-                    timeLabel = timeFmt.format(new Date(ts));
-                }
-            }
-            out.add(new PreviewMessage(text, outgoing, timeLabel));
+            long ts = !timeField.isEmpty() ? readLongField(msgObj, timeField) : 0L;
+            String timeLabel = ts > 0L ? timeFmt.format(new Date(ts)) : "";
+
+            PreviewMessage pm = buildPreviewMessage(msgObj, textField, outgoing, timeLabel, ts, vi);
+            if (pm != null) out.add(pm);
         }
     }
 
-    /**
-     * Produces human-readable text for a Zalo ChatContent. Text messages use Zalo's own display getter
-     * (preferring formatted mention resolution); rich messages (stickers, photos, files, links) store
-     * attachment captions or raw JSON in the msg field, so those are decoded into readable text.
-     */
-    private static String describeMessage(Object msgObj, String textField, boolean vi) {
-        String display = null;
-        String methodName = msgDisplayMethodName();
-        if (!methodName.isEmpty()) {
-            try {
-                Method m = msgObj.getClass().getDeclaredMethod(methodName, boolean.class);
-                m.setAccessible(true);
-                // Prefer b2(true) to resolve @mentions via Zalo's formatter; fall back to b2(false).
-                Object r = null;
-                try {
-                    r = m.invoke(msgObj, Boolean.TRUE);
-                } catch (Throwable ignored) { }
-                if (!(r instanceof String) || ((String) r).trim().isEmpty()) {
-                    r = m.invoke(msgObj, Boolean.FALSE);
-                }
-                if (r instanceof String) display = ((String) r).trim();
-            } catch (Throwable ignored) { }
+    private static PreviewMessage buildPreviewMessage(
+        Object msgObj,
+        String textField,
+        boolean outgoing,
+        String timeLabel,
+        long timestamp,
+        boolean vi
+    ) {
+        int msgType = readIntField(msgObj, msgTypeFieldName());
+        Object attach = readField(msgObj, msgAttachFieldName());
+
+        String attachTitle = trimOrNull(asString(readField(attach, msgAttachTitleFieldName())));
+        String attachThumb = trimOrNull(asString(readField(attach, msgAttachThumbFieldName())));
+        String attachHref = trimOrNull(asString(readField(attach, msgAttachHrefFieldName())));
+        String attachDesc = trimOrNull(asString(readField(attach, msgAttachDescFieldName())));
+        String attachAction = trimOrNull(asString(readField(attach, msgAttachActionFieldName())));
+        String attachParams = trimOrNull(asString(readField(attach, msgAttachParamsFieldName())));
+
+        String msgLocalPath = trimOrNull(asString(readField(msgObj, msgLocalPathFieldName())));
+        String msgThumb = trimOrNull(asString(readField(msgObj, msgThumbFieldName())));
+        String msgHref = trimOrNull(asString(readField(msgObj, msgHrefFieldName())));
+
+        String richThumb = trimOrNull(invokeNoArgString(msgObj, msgRichThumbMethodName()));
+        String richHref = trimOrNull(invokeNoArgString(msgObj, msgRichHrefMethodName()));
+        long mediaSize = invokeNoArgLong(msgObj, msgMediaSizeMethodName());
+
+        JSONObject paramsJson = parseJsonObject(attachParams);
+        if (paramsJson == null) {
+            String rawMsg = trimOrNull(asString(readField(msgObj, textField)));
+            if (looksLikeJson(rawMsg)) paramsJson = parseJsonObject(rawMsg);
         }
+
+        // Recalled or undecrypted E2EE messages take precedence over attachment rendering.
+        if (msgType == 33 || msgType == 36) {
+            return PreviewMessage.text(
+                vi ? "[Tin nhắn đã thu hồi]" : "[Message recalled]", outgoing, timeLabel, timestamp
+            );
+        }
+        if (msgType == 51 || msgType == 52) {
+            String raw = trimOrNull(asString(readField(msgObj, textField)));
+            String txt = (!TextUtils.isEmpty(raw) && !isNumericSentinel(raw))
+                ? raw
+                : (vi ? "[Tin nhắn mã hóa đầu cuối]" : "[Encrypted message]");
+            return PreviewMessage.text(txt, outgoing, timeLabel, timestamp);
+        }
+
+        // Parse JSON properties shared across photo, video, file, voice, and sticker payloads.
+        String jsonThumbLocal = paramsJson != null ? trimOrNull(paramsJson.optString("thumbLocalPath")) : null;
+        if (TextUtils.isEmpty(jsonThumbLocal) && paramsJson != null) {
+            jsonThumbLocal = trimOrNull(paramsJson.optString("video_thumb_local_path"));
+        }
+        String jsonSrcUri = paramsJson != null ? trimOrNull(paramsJson.optString("srcUri")) : null;
+        String jsonHd = paramsJson != null ? trimOrNull(paramsJson.optString("hd")) : null;
+        String jsonSmall = paramsJson != null ? trimOrNull(paramsJson.optString("small")) : null;
+        String jsonFileExt = paramsJson != null ? trimOrNull(paramsJson.optString("fileExt")) : null;
+        long jsonFileSize = paramsJson != null ? paramsJson.optLong("fileSize", 0L) : 0L;
+        if (jsonFileSize <= 0 && paramsJson != null) jsonFileSize = paramsJson.optLong("total", 0L);
+        long effectiveFileSize = mediaSize > 0 ? mediaSize : jsonFileSize;
+
+        long rawDuration = paramsJson != null ? paramsJson.optLong("duration", 0L) : 0L;
+        if (rawDuration <= 0 && paramsJson != null) rawDuration = paramsJson.optLong("duration_raw", 0L);
+        String durationLabel = formatDuration(rawDuration);
+
+        int w = paramsJson != null ? paramsJson.optInt("width", 0) : 0;
+        if (w <= 0 && paramsJson != null) w = paramsJson.optInt("video_width", 0);
+        if (w <= 0 && paramsJson != null) w = paramsJson.optInt("tWidth", 0);
+        int h = paramsJson != null ? paramsJson.optInt("height", 0) : 0;
+        if (h <= 0 && paramsJson != null) h = paramsJson.optInt("video_height", 0);
+        if (h <= 0 && paramsJson != null) h = paramsJson.optInt("tHeight", 0);
+
+        // Identify media kind using Zalo's ChatContent type codes (p) + attachment hints:
+        //   2=Doodle, 3/4=Photo, 6=Voice, 10/31=Sticker, 12=Link/Rich, 18/32=Location,
+        //   19=Video, 22=File/Folder, 23=GIF.
+        boolean isVoice = msgType == 6 || (paramsJson != null && paramsJson.has("m4a"));
+        boolean isVideo = msgType == 19
+            || (paramsJson != null && (paramsJson.has("video_width") || paramsJson.has("video_thumb_local_path")));
+        boolean isFile = msgType == 22
+            || (!isVideo && (!TextUtils.isEmpty(jsonFileExt)
+                || (paramsJson != null && (paramsJson.has("fileSize") && !paramsJson.has("m4a") && !paramsJson.has("width")))));
+        boolean isGif = msgType == 23;
+        boolean isSticker = msgType == 10 || msgType == 31
+            || (paramsJson != null && (paramsJson.has("stickerId") || paramsJson.has("catId")));
+        boolean isPhoto = msgType == 3 || msgType == 4 || msgType == 2;
+        boolean isLink = msgType == 12 && "recommened.link".equals(attachAction);
+
+        if (isVoice) {
+            PreviewMessage pm = new PreviewMessage(MediaKind.VOICE, msgObj);
+            pm.outgoing = outgoing;
+            pm.timeLabel = timeLabel;
+            pm.timestamp = timestamp;
+            pm.durationLabel = durationLabel;
+            pm.text = vi ? "Tin nhắn thoại" : "Voice message";
+            return pm;
+        }
+
+        if (isFile) {
+            PreviewMessage pm = new PreviewMessage(MediaKind.FILE, msgObj);
+            pm.outgoing = outgoing;
+            pm.timeLabel = timeLabel;
+            pm.timestamp = timestamp;
+            String fileName = !TextUtils.isEmpty(attachTitle) ? attachTitle
+                : (paramsJson != null ? trimOrNull(paramsJson.optString("fileName")) : null);
+            pm.text = !TextUtils.isEmpty(fileName) ? fileName : (vi ? "Tệp đính kèm" : "Attachment");
+            String ext = !TextUtils.isEmpty(jsonFileExt) ? jsonFileExt : extractExtension(fileName);
+            pm.fileExt = ext != null ? ext.toUpperCase(Locale.ROOT) : "FILE";
+            String sizeStr = formatFileSize(effectiveFileSize);
+            if (!TextUtils.isEmpty(sizeStr) && !TextUtils.isEmpty(pm.fileExt) && !"FILE".equals(pm.fileExt)) {
+                pm.subLabel = sizeStr + " • " + pm.fileExt;
+            } else if (!TextUtils.isEmpty(sizeStr)) {
+                pm.subLabel = sizeStr;
+            } else if (!TextUtils.isEmpty(pm.fileExt) && !"FILE".equals(pm.fileExt)) {
+                pm.subLabel = pm.fileExt;
+            }
+            return pm;
+        }
+
+        if (isVideo || isPhoto || isGif || isSticker) {
+            MediaKind kind = isVideo
+                ? MediaKind.VIDEO
+                : ((isGif || isSticker) ? MediaKind.STICKER_GIF : MediaKind.PHOTO);
+            PreviewMessage pm = new PreviewMessage(kind, msgObj);
+            pm.outgoing = outgoing;
+            pm.timeLabel = timeLabel;
+            pm.timestamp = timestamp;
+            pm.mediaWidth = w;
+            pm.mediaHeight = h;
+            pm.durationLabel = durationLabel;
+            pm.isGif = isGif;
+
+            if (isVideo) {
+                pm.addLocalCandidate(jsonThumbLocal);
+                pm.addLocalCandidate(msgThumb);
+                pm.addLocalCandidate(attachThumb);
+                pm.addUrlCandidate(richThumb);
+                pm.addUrlCandidate(attachThumb);
+                pm.addUrlCandidate(msgThumb);
+            } else {
+                pm.addLocalCandidate(msgLocalPath);
+                pm.addLocalCandidate(jsonThumbLocal);
+                pm.addLocalCandidate(jsonSrcUri);
+                pm.addUrlCandidate(richThumb);
+                pm.addUrlCandidate(attachThumb);
+                pm.addUrlCandidate(msgThumb);
+                pm.addUrlCandidate(jsonSmall);
+                pm.addUrlCandidate(jsonHd);
+                pm.addUrlCandidate(richHref);
+                pm.addUrlCandidate(attachHref);
+                pm.addUrlCandidate(msgHref);
+            }
+
+            String caption = resolveDisplayCaption(msgObj, textField, attachTitle);
+            if (isGif) {
+                pm.text = !TextUtils.isEmpty(caption) ? "[GIF] " + caption : "[GIF]";
+            } else if (isSticker) {
+                pm.text = !TextUtils.isEmpty(caption) ? "[Sticker] " + caption : "[Sticker]";
+            } else if (!TextUtils.isEmpty(caption)) {
+                pm.text = caption;
+            } else if (!pm.hasVisualMedia()) {
+                pm.text = isVideo ? "[Video]" : (vi ? "[Hình ảnh]" : "[Photo]");
+            }
+            return pm;
+        }
+
+        if (isLink) {
+            PreviewMessage pm = new PreviewMessage(MediaKind.LINK, msgObj);
+            pm.outgoing = outgoing;
+            pm.timeLabel = timeLabel;
+            pm.timestamp = timestamp;
+            pm.text = !TextUtils.isEmpty(attachTitle) ? attachTitle : attachDesc;
+            String linkUrl = !TextUtils.isEmpty(richHref) ? richHref : (!TextUtils.isEmpty(attachHref) ? attachHref : msgHref);
+            pm.subLabel = linkUrl;
+            pm.addUrlCandidate(richThumb);
+            pm.addUrlCandidate(attachThumb);
+            pm.addUrlCandidate(msgThumb);
+            if (!TextUtils.isEmpty(pm.text) || !TextUtils.isEmpty(pm.subLabel)) {
+                return pm;
+            }
+        }
+
+        String text = describeMessage(msgObj, textField, msgType, attachTitle, vi);
+        if (TextUtils.isEmpty(text)) return null;
+        return PreviewMessage.text(text, outgoing, timeLabel, timestamp);
+    }
+
+    private static String resolveDisplayCaption(Object msgObj, String textField, String attachTitle) {
+        if (!TextUtils.isEmpty(attachTitle) && !looksLikeJson(attachTitle) && !isNumericSentinel(attachTitle)) {
+            return attachTitle;
+        }
+        String display = invokeDisplayMethod(msgObj);
+        if (!TextUtils.isEmpty(display) && !looksLikeJson(display) && !isNumericSentinel(display)) {
+            return display;
+        }
+        String raw = trimOrNull(asString(readField(msgObj, textField)));
+        if (!TextUtils.isEmpty(raw) && !looksLikeJson(raw) && !isNumericSentinel(raw)) {
+            return raw;
+        }
+        return null;
+    }
+
+    private static String invokeDisplayMethod(Object msgObj) {
+        String methodName = msgDisplayMethodName();
+        if (methodName.isEmpty()) return null;
+        try {
+            Method m = msgObj.getClass().getDeclaredMethod(methodName, boolean.class);
+            m.setAccessible(true);
+            Object r = null;
+            try {
+                r = m.invoke(msgObj, Boolean.TRUE);
+            } catch (Throwable ignored) { }
+            if (!(r instanceof String) || ((String) r).trim().isEmpty()) {
+                r = m.invoke(msgObj, Boolean.FALSE);
+            }
+            if (r instanceof String) return ((String) r).trim();
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /**
+     * Produces human-readable text for a Zalo ChatContent when not rendered as a rich media card.
+     */
+    private static String describeMessage(
+        Object msgObj,
+        String textField,
+        int msgType,
+        String attachCaption,
+        boolean vi
+    ) {
+        String display = invokeDisplayMethod(msgObj);
         if (!TextUtils.isEmpty(display) && !looksLikeJson(display)) return display;
 
-        int msgType = readIntField(msgObj, msgTypeFieldName());
-        String attachCaption = readAttachmentCaption(msgObj);
-
-        String raw = asString(readField(msgObj, textField));
-        if (raw != null) raw = raw.trim();
+        String raw = trimOrNull(asString(readField(msgObj, textField)));
         String json = looksLikeJson(display) ? display : (looksLikeJson(raw) ? raw : null);
         if (json != null) {
             String fromJson = describeJson(json, vi);
@@ -801,28 +1593,11 @@ public final class ChatPreview {
             String prefix = typePrefixForCaption(msgType, vi);
             return prefix != null ? prefix + attachCaption : attachCaption;
         }
-        if (msgType == 33 || msgType == 36) {
-            return vi ? "[Tin nhắn đã thu hồi]" : "[Message recalled]";
-        }
-        if (msgType == 51 || msgType == 52) {
-            if (!TextUtils.isEmpty(raw) && !isNumericSentinel(raw)) return raw;
-            return vi ? "[Tin nhắn mã hóa đầu cuối]" : "[Encrypted message]";
-        }
         if (!TextUtils.isEmpty(raw) && (msgType <= 0 || !isNumericSentinel(raw))) {
             return raw;
         }
         if (!TextUtils.isEmpty(display)) return display;
         return fallbackLabelForType(msgType, vi);
-    }
-
-    private static String readAttachmentCaption(Object msgObj) {
-        String attachField = msgAttachFieldName();
-        String titleField = msgAttachTitleFieldName();
-        if (attachField.isEmpty() || titleField.isEmpty()) return null;
-        Object attach = readField(msgObj, attachField);
-        if (attach == null) return null;
-        String caption = asString(readField(attach, titleField));
-        return caption != null ? caption.trim() : null;
     }
 
     private static boolean isNumericSentinel(String s) {
@@ -837,24 +1612,67 @@ public final class ChatPreview {
     }
 
     private static String typePrefixForCaption(int msgType, boolean vi) {
-        if (msgType == 3) return vi ? "[Hình ảnh] " : "[Photo] ";
-        if (msgType == 4) return "[Video] ";
-        if (msgType == 19) return vi ? "[Tệp] " : "[File] ";
+        if (msgType == 3 || msgType == 4) return vi ? "[Hình ảnh] " : "[Photo] ";
+        if (msgType == 19) return "[Video] ";
+        if (msgType == 22) return vi ? "[Tệp] " : "[File] ";
         if (msgType == 12) return vi ? "[Liên kết] " : "[Link] ";
+        if (msgType == 18 || msgType == 32) return vi ? "[Vị trí] " : "[Location] ";
         return null;
     }
 
     private static String fallbackLabelForType(int msgType, boolean vi) {
-        if (msgType == 2) return vi ? "[Tin nhắn thoại]" : "[Voice message]";
-        if (msgType == 3) return vi ? "[Hình ảnh]" : "[Photo]";
-        if (msgType == 4) return "[Video]";
-        if (msgType == 5 || msgType == 6) return "[GIF / Sticker]";
+        if (msgType == 2) return vi ? "[Hình vẽ]" : "[Doodle]";
+        if (msgType == 3 || msgType == 4) return vi ? "[Hình ảnh]" : "[Photo]";
+        if (msgType == 6) return vi ? "[Tin nhắn thoại]" : "[Voice message]";
+        if (msgType == 10 || msgType == 31) return "[Sticker]";
         if (msgType == 12) return vi ? "[Liên kết]" : "[Link]";
-        if (msgType == 19) return vi ? "[Tệp]" : "[File]";
+        if (msgType == 18 || msgType == 32) return vi ? "[Vị trí]" : "[Location]";
+        if (msgType == 19) return "[Video]";
+        if (msgType == 22) return vi ? "[Tệp]" : "[File]";
+        if (msgType == 23) return "[GIF]";
+        if (msgType == 29) return "[eCard]";
         if (msgType == 33 || msgType == 36) {
             return vi ? "[Tin nhắn đã thu hồi]" : "[Message recalled]";
         }
         return vi ? "[Tin nhắn phương tiện / đính kèm]" : "[Media / Attachment]";
+    }
+
+    private static String formatDuration(long raw) {
+        if (raw <= 0) return "";
+        long secs = raw >= 1000 ? Math.round(raw / 1000.0) : raw;
+        if (secs <= 0) secs = 1;
+        long mins = secs / 60;
+        long rem = secs % 60;
+        return String.format(Locale.getDefault(), "%d:%02d", mins, rem);
+    }
+
+    private static String formatFileSize(long bytes) {
+        if (bytes <= 0) return "";
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024L * 1024L) {
+            return String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0));
+        }
+        return String.format(Locale.getDefault(), "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+
+    private static String extractExtension(String name) {
+        if (TextUtils.isEmpty(name)) return null;
+        int dot = name.lastIndexOf('.');
+        if (dot > 0 && dot < name.length() - 1) {
+            String ext = name.substring(dot + 1).trim();
+            if (!ext.isEmpty() && ext.length() <= 6) return ext;
+        }
+        return null;
+    }
+
+    private static JSONObject parseJsonObject(String s) {
+        if (!looksLikeJson(s) || s.charAt(0) != '{') return null;
+        try {
+            return new JSONObject(s);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static int readIntField(Object obj, String fieldName) {
@@ -872,7 +1690,7 @@ public final class ChatPreview {
     private static String describeJson(String json, boolean vi) {
         try {
             if (json.charAt(0) == '[') return vi ? "[Tin nhắn nhiều phần]" : "[Multi-part message]";
-            org.json.JSONObject o = new org.json.JSONObject(json);
+            JSONObject o = new JSONObject(json);
             String[] textKeys = {"msg", "text", "content", "caption", "title", "description"};
             for (String k : textKeys) {
                 String v = o.optString(k, "").trim();
@@ -887,7 +1705,7 @@ public final class ChatPreview {
                 return (vi ? "[Tệp] " : "[File] ") + n;
             }
             if (o.has("catId") || o.has("stickerId") || (o.has("id") && o.has("type"))) {
-                return vi ? "[Sticker]" : "[Sticker]";
+                return "[Sticker]";
             }
             if (o.has("duration")) return vi ? "[Tin nhắn thoại / video]" : "[Voice / video message]";
             if (o.has("lat") || o.has("lng") || o.has("latitude")) return vi ? "[Vị trí]" : "[Location]";
@@ -1144,8 +1962,6 @@ public final class ChatPreview {
         if (!(contentView instanceof ViewGroup)) return;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // Find the ancestor of rootGroup that is a direct child of contentView, then blur
-            // only the sibling layers underneath so the preview card & popover stay crisp.
             View branch = rootGroup;
             ViewParent parent = branch.getParent();
             while (parent instanceof View && parent != contentView) {
@@ -1281,10 +2097,84 @@ public final class ChatPreview {
         bitmap.setPixels(pix, 0, w, 0, 0, w, h);
     }
 
+    // ---- Custom Drawables for Play Icon & Voice Waveform ----
+
+    private static final class PlayIconDrawable extends Drawable {
+        private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint triPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path triPath = new Path();
+
+        PlayIconDrawable() {
+            circlePaint.setColor(0xAA000000);
+            triPaint.setColor(Color.WHITE);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float r = Math.min(b.width(), b.height()) * 0.5f;
+            canvas.drawCircle(cx, cy, r, circlePaint);
+
+            float size = r * 0.48f;
+            float offsetX = size * 0.16f;
+            triPath.reset();
+            triPath.moveTo(cx - size * 0.55f + offsetX, cy - size * 0.85f);
+            triPath.lineTo(cx + size * 0.95f + offsetX, cy);
+            triPath.lineTo(cx - size * 0.55f + offsetX, cy + size * 0.85f);
+            triPath.close();
+            canvas.drawPath(triPath, triPaint);
+        }
+
+        @Override public void setAlpha(int alpha) {
+            circlePaint.setAlpha(alpha);
+            triPaint.setAlpha(alpha);
+        }
+        @Override public void setColorFilter(ColorFilter colorFilter) {
+            circlePaint.setColorFilter(colorFilter);
+            triPaint.setColorFilter(colorFilter);
+        }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    private static final class WaveformDrawable extends Drawable {
+        private static final float[] BARS = {
+            0.35f, 0.65f, 0.90f, 0.50f, 0.80f, 1.00f, 0.60f,
+            0.40f, 0.85f, 0.70f, 0.95f, 0.45f, 0.65f, 0.35f
+        };
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        WaveformDrawable(int color) {
+            paint.setColor(color);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            int n = BARS.length;
+            float totalW = b.width();
+            float totalH = b.height();
+            if (totalW <= 0 || totalH <= 0) return;
+            float step = totalW / n;
+            float barW = Math.max(2f, step * 0.48f);
+            float radius = barW * 0.5f;
+            float cy = b.exactCenterY();
+            for (int i = 0; i < n; i++) {
+                float bh = Math.max(barW, totalH * BARS[i] * 0.88f);
+                float left = b.left + i * step + (step - barW) * 0.5f;
+                canvas.drawRoundRect(left, cy - bh * 0.5f, left + barW, cy + bh * 0.5f, radius, radius, paint);
+            }
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter colorFilter) { paint.setColorFilter(colorFilter); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     // ---- Utilities ----
 
     private static boolean detectDarkMode(Context context, View highlightView, View popoverView) {
-        // Check Zalo's in-app theme via primary text luminance on the bound row or native popover first.
         View[] candidates = new View[] { highlightView, popoverView };
         for (View root : candidates) {
             if (root == null) continue;
@@ -1385,6 +2275,36 @@ public final class ChatPreview {
         return obj instanceof String ? (String) obj : null;
     }
 
+    private static String trimOrNull(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    private static String invokeNoArgString(Object target, String methodName) {
+        if (target == null || methodName == null || methodName.isEmpty()) return null;
+        try {
+            Method m = findNoArgMethod(target.getClass(), methodName);
+            if (m != null) {
+                Object val = m.invoke(target);
+                return val instanceof String ? ((String) val).trim() : null;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static long invokeNoArgLong(Object target, String methodName) {
+        if (target == null || methodName == null || methodName.isEmpty()) return 0L;
+        try {
+            Method m = findNoArgMethod(target.getClass(), methodName);
+            if (m != null) {
+                Object val = m.invoke(target);
+                return val instanceof Number ? ((Number) val).longValue() : 0L;
+            }
+        } catch (Throwable ignored) { }
+        return 0L;
+    }
+
     private static Object readField(Object target, String name) {
         if (target == null || name == null || name.isEmpty()) return null;
         Class<?> cls = target.getClass();
@@ -1418,6 +2338,10 @@ public final class ChatPreview {
         return null;
     }
 
+    private enum MediaKind {
+        NONE, PHOTO, VIDEO, STICKER_GIF, FILE, VOICE, LINK
+    }
+
     private static final class RowInfo {
         Bitmap avatarBitmap;
         String title;
@@ -1426,14 +2350,56 @@ public final class ChatPreview {
     }
 
     private static final class PreviewMessage {
-        final String text;
-        final boolean outgoing;
-        final String timeLabel;
+        final MediaKind mediaKind;
+        final Object rawMsgObj;
+        final List<String> localCandidates = new ArrayList<>();
+        final List<String> urlCandidates = new ArrayList<>();
+        String text;
+        String subLabel;
+        String durationLabel;
+        String fileExt;
+        boolean outgoing;
+        String timeLabel;
+        long timestamp;
+        int mediaWidth;
+        int mediaHeight;
+        boolean isGif;
 
-        PreviewMessage(String text, boolean outgoing, String timeLabel) {
-            this.text = text;
-            this.outgoing = outgoing;
-            this.timeLabel = timeLabel;
+        PreviewMessage(MediaKind mediaKind, Object rawMsgObj) {
+            this.mediaKind = mediaKind;
+            this.rawMsgObj = rawMsgObj;
+        }
+
+        static PreviewMessage text(String text, boolean outgoing, String timeLabel, long timestamp) {
+            PreviewMessage pm = new PreviewMessage(MediaKind.NONE, null);
+            pm.text = text;
+            pm.outgoing = outgoing;
+            pm.timeLabel = timeLabel;
+            pm.timestamp = timestamp;
+            return pm;
+        }
+
+        void addLocalCandidate(String path) {
+            if (!TextUtils.isEmpty(path) && !path.startsWith("http") && !localCandidates.contains(path)) {
+                localCandidates.add(path);
+            }
+        }
+
+        void addUrlCandidate(String url) {
+            if (!TextUtils.isEmpty(url) && (url.startsWith("http://") || url.startsWith("https://"))
+                && !urlCandidates.contains(url)) {
+                urlCandidates.add(url);
+            }
+        }
+
+        boolean hasVisualMedia() {
+            return !localCandidates.isEmpty() || !urlCandidates.isEmpty();
+        }
+
+        String mediaCacheKey() {
+            if (!localCandidates.isEmpty()) return "loc:" + localCandidates.get(0);
+            if (!urlCandidates.isEmpty()) return "url:" + urlCandidates.get(0);
+            return null;
         }
     }
 }

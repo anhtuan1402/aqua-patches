@@ -217,7 +217,21 @@ val previewChatOnLongPressPatch = patch(
         var msgTypeField = ""
         var msgAttachField = ""
         var msgAttachTitleField = ""
+        var msgLocalPathField = ""
+        var msgThumbField = ""
+        var msgHrefField = ""
+        var msgAttachThumbField = ""
+        var msgAttachHrefField = ""
+        var msgAttachDescField = ""
+        var msgAttachActionField = ""
+        var msgAttachParamsField = ""
+        var msgThumbPathMethod = ""
+        var msgAltThumbMethod = ""
+        var msgRichThumbMethod = ""
+        var msgRichHrefMethod = ""
+        var msgMediaSizeMethod = ""
         ChatContentToStringFingerprint.matchOrNull()?.let { msgMatch ->
+            val msgClass = msgMatch.classDef
             val toStrMethod = msgMatch.method
             val msgDesc = toStrMethod.definingClass
             val insns = toStrMethod.implementation?.instructions?.toList().orEmpty()
@@ -257,7 +271,7 @@ val previewChatOnLongPressPatch = patch(
             // Display-text getter b2(Z)String: wraps type-specific text selection in a single try/catch
             // and starts with TextUtils.isEmpty(...) on the caption. Returns the human-readable text
             // for text messages (null for stickers/photos/files whose msg field is raw JSON).
-            val displayMethodDef = msgMatch.classDef.methods.firstOrNull { m ->
+            val displayMethodDef = msgClass.methods.firstOrNull { m ->
                 if (m.returnType != "Ljava/lang/String;" || m.parameterTypes.size != 1 ||
                     m.parameterTypes[0].toString() != "Z"
                 ) {
@@ -275,6 +289,7 @@ val previewChatOnLongPressPatch = patch(
 
             // Extract message type int field (e.g. Lh04;->p:I) and rich attachment/caption fields
             // (e.g. Lh04;->F1:Lrf4; and Lrf4;->a:Ljava/lang/String;) directly from b2(Z).
+            var attachDesc = ""
             displayMethodDef?.implementation?.instructions?.toList()?.let { b2Insns ->
                 msgTypeField = b2Insns
                     .filter { it.opcode == Opcode.IGET }
@@ -288,12 +303,180 @@ val previewChatOnLongPressPatch = patch(
                     .firstOrNull { it.definingClass == msgDesc && it.type != "Ljava/lang/String;" }
                 if (attachRef != null) {
                     msgAttachField = attachRef.name
+                    attachDesc = attachRef.type
                     msgAttachTitleField = b2Insns
                         .filter { it.opcode == Opcode.IGET_OBJECT }
                         .map { (it as ReferenceInstruction).reference as FieldReference }
-                        .firstOrNull { it.definingClass == attachRef.type && it.type == "Ljava/lang/String;" }
+                        .firstOrNull { it.definingClass == attachDesc && it.type == "Ljava/lang/String;" }
                         ?.name.orEmpty()
                 }
+            }
+
+            // Local/disk-cached thumbnail path resolver Y0() containing "/zalo/img_manager/temporary/".
+            val y0Method = msgClass.methods.firstOrNull { m ->
+                m.returnType == "Ljava/lang/String;" &&
+                    m.parameterTypes.isEmpty() &&
+                    m.implementation?.instructions?.any { insn ->
+                        (insn.opcode == Opcode.CONST_STRING || insn.opcode == Opcode.CONST_STRING_JUMBO) &&
+                            ((insn as ReferenceInstruction).reference as StringReference).string ==
+                            "/zalo/img_manager/temporary/"
+                    } == true
+            }
+            if (y0Method != null) {
+                msgThumbPathMethod = y0Method.name
+                val y0Insns = y0Method.implementation!!.instructions.toList()
+                msgLocalPathField = y0Insns
+                    .filter { it.opcode == Opcode.IGET_OBJECT }
+                    .map { (it as ReferenceInstruction).reference as FieldReference }
+                    .firstOrNull { it.definingClass == msgDesc && it.type == "Ljava/lang/String;" }
+                    ?.name.orEmpty()
+
+                // Y0() calls o2() to get the thumb URL for disk cache lookup.
+                if (attachDesc.isNotEmpty() && msgAttachField.isNotEmpty()) {
+                    for (insn in y0Insns) {
+                        if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
+                            val ref = (insn as ReferenceInstruction).reference as MethodReference
+                            if (ref.definingClass == msgDesc && ref.parameterTypes.isEmpty() &&
+                                ref.returnType == "Ljava/lang/String;"
+                            ) {
+                                val target = msgClass.methods.firstOrNull {
+                                    it.name == ref.name && it.parameterTypes.isEmpty() &&
+                                        it.returnType == "Ljava/lang/String;"
+                                }
+                                val tInsns = target?.implementation?.instructions?.toList().orEmpty()
+                                val readsAttach = tInsns.any {
+                                    it.opcode == Opcode.IGET_OBJECT &&
+                                        ((it as ReferenceInstruction).reference as FieldReference).let { fr ->
+                                            fr.definingClass == msgDesc && fr.name == msgAttachField
+                                        }
+                                }
+                                if (readsAttach) {
+                                    msgRichThumbMethod = target!!.name
+                                    msgAttachThumbField = tInsns
+                                        .filter { it.opcode == Opcode.IGET_OBJECT }
+                                        .map { (it as ReferenceInstruction).reference as FieldReference }
+                                        .firstOrNull { it.definingClass == attachDesc && it.type == "Ljava/lang/String;" }
+                                        ?.name.orEmpty()
+                                    msgThumbField = tInsns
+                                        .filter { it.opcode == Opcode.IGET_OBJECT }
+                                        .map { (it as ReferenceInstruction).reference as FieldReference }
+                                        .firstOrNull { it.definingClass == msgDesc && it.type == "Ljava/lang/String;" }
+                                        ?.name.orEmpty()
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (attachDesc.isNotEmpty() && msgAttachField.isNotEmpty()) {
+                // q2() has the exact same tiny structure as o2() (reads F1.<href>, fallback Lh04.<href>).
+                msgClass.methods.firstOrNull { m ->
+                    if (m.returnType != "Ljava/lang/String;" || m.parameterTypes.isNotEmpty()) return@firstOrNull false
+                    if (m.name == msgRichThumbMethod) return@firstOrNull false
+                    val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    if (mInsns.size > 14) return@firstOrNull false
+                    val igets = mInsns
+                        .filter { it.opcode == Opcode.IGET_OBJECT }
+                        .map { (it as ReferenceInstruction).reference as FieldReference }
+                    val attachStr = igets.firstOrNull { it.definingClass == attachDesc && it.type == "Ljava/lang/String;" }
+                    val msgStr = igets.firstOrNull { it.definingClass == msgDesc && it.type == "Ljava/lang/String;" }
+                    val readsAttach = igets.any { it.definingClass == msgDesc && it.name == msgAttachField }
+                    readsAttach && attachStr != null && msgStr != null &&
+                        attachStr.name != msgAttachTitleField && attachStr.name != msgAttachThumbField
+                }?.let { q2Method ->
+                    msgRichHrefMethod = q2Method.name
+                    val q2Insns = q2Method.implementation!!.instructions.toList()
+                    msgAttachHrefField = q2Insns
+                        .filter { it.opcode == Opcode.IGET_OBJECT }
+                        .map { (it as ReferenceInstruction).reference as FieldReference }
+                        .firstOrNull { it.definingClass == attachDesc && it.type == "Ljava/lang/String;" }
+                        ?.name.orEmpty()
+                    msgHrefField = q2Insns
+                        .filter { it.opcode == Opcode.IGET_OBJECT }
+                        .map { (it as ReferenceInstruction).reference as FieldReference }
+                        .firstOrNull { it.definingClass == msgDesc && it.type == "Ljava/lang/String;" }
+                        ?.name.orEmpty()
+                }
+
+                // c2(): video/file/link thumb path resolver referencing F1 + INSTANCE_OF + String "h04".
+                msgAltThumbMethod = msgClass.methods.firstOrNull { m ->
+                    if (m.returnType != "Ljava/lang/String;" || m.parameterTypes.isNotEmpty()) return@firstOrNull false
+                    val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    val readsAttach = mInsns.any {
+                        it.opcode == Opcode.IGET_OBJECT &&
+                            ((it as ReferenceInstruction).reference as FieldReference).let { fr ->
+                                fr.definingClass == msgDesc && fr.name == msgAttachField
+                            }
+                    }
+                    val hasInstanceOf = mInsns.any { it.opcode == Opcode.INSTANCE_OF }
+                    val hasTag = mInsns.any {
+                        (it.opcode == Opcode.CONST_STRING || it.opcode == Opcode.CONST_STRING_JUMBO) &&
+                            ((it as ReferenceInstruction).reference as StringReference).string == "h04"
+                    }
+                    readsAttach && hasInstanceOf && hasTag
+                }?.name.orEmpty()
+
+                // e1(): 0-arg long fileSize/mediaSize getter checking F1 subclasses (File/Voice) inside try/catch.
+                msgMediaSizeMethod = msgClass.methods.firstOrNull { m ->
+                    if (m.returnType != "J" || m.parameterTypes.isNotEmpty()) return@firstOrNull false
+                    val impl = m.implementation ?: return@firstOrNull false
+                    if (impl.tryBlocks.isEmpty()) return@firstOrNull false
+                    val mInsns = impl.instructions.toList()
+                    val readsAttach = mInsns.any {
+                        it.opcode == Opcode.IGET_OBJECT &&
+                            ((it as ReferenceInstruction).reference as FieldReference).let { fr ->
+                                fr.definingClass == msgDesc && fr.name == msgAttachField
+                            }
+                    }
+                    val instanceOfCount = mInsns.count { it.opcode == Opcode.INSTANCE_OF }
+                    readsAttach && instanceOfCount >= 2
+                }?.name.orEmpty()
+
+                // Action field (Lrf4;->f:String) from compact v4() checking "recommened.link".
+                msgClass.methods.firstOrNull { m ->
+                    if (m.returnType != "Z" || m.parameterTypes.isNotEmpty()) return@firstOrNull false
+                    val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    mInsns.size <= 16 && mInsns.any { insn ->
+                        (insn.opcode == Opcode.CONST_STRING || insn.opcode == Opcode.CONST_STRING_JUMBO) &&
+                            ((insn as ReferenceInstruction).reference as StringReference).string == "recommened.link"
+                    }
+                }?.implementation?.instructions?.let { v4Insns ->
+                    msgAttachActionField = v4Insns
+                        .filter { it.opcode == Opcode.IGET_OBJECT }
+                        .map { (it as ReferenceInstruction).reference as FieldReference }
+                        .firstOrNull { it.definingClass == attachDesc && it.type == "Ljava/lang/String;" }
+                        ?.name.orEmpty()
+                }
+
+                // Params JSON field (Lrf4;->g:String) from Lrf4 method reading "hd".
+                val attachClass = mutableClassDefBy(attachDesc)
+                attachClass.methods.firstOrNull { m ->
+                    m.returnType == "Ljava/lang/String;" && m.parameterTypes.isEmpty() &&
+                        m.implementation?.instructions?.any { insn ->
+                            (insn.opcode == Opcode.CONST_STRING || insn.opcode == Opcode.CONST_STRING_JUMBO) &&
+                                ((insn as ReferenceInstruction).reference as StringReference).string == "hd"
+                        } == true
+                }?.implementation?.instructions?.let { fInsns ->
+                    msgAttachParamsField = fInsns
+                        .filter { it.opcode == Opcode.IGET_OBJECT }
+                        .map { (it as ReferenceInstruction).reference as FieldReference }
+                        .firstOrNull { it.definingClass == attachDesc && it.type == "Ljava/lang/String;" }
+                        ?.name.orEmpty()
+                }
+
+                // Description field (Lrf4;->e:String) is the remaining String instance field on Lrf4.
+                val knownAttachStrFields = setOf(
+                    msgAttachTitleField,
+                    msgAttachHrefField,
+                    msgAttachThumbField,
+                    msgAttachActionField,
+                    msgAttachParamsField,
+                )
+                msgAttachDescField = attachClass.instanceFields
+                    .firstOrNull { it.type == "Ljava/lang/String;" && it.name !in knownAttachStrFields }
+                    ?.name.orEmpty()
             }
         }
 
@@ -329,6 +512,19 @@ val previewChatOnLongPressPatch = patch(
         bake("msgTypeFieldName", msgTypeField)
         bake("msgAttachFieldName", msgAttachField)
         bake("msgAttachTitleFieldName", msgAttachTitleField)
+        bake("msgLocalPathFieldName", msgLocalPathField)
+        bake("msgThumbFieldName", msgThumbField)
+        bake("msgHrefFieldName", msgHrefField)
+        bake("msgAttachThumbFieldName", msgAttachThumbField)
+        bake("msgAttachHrefFieldName", msgAttachHrefField)
+        bake("msgAttachDescFieldName", msgAttachDescField)
+        bake("msgAttachActionFieldName", msgAttachActionField)
+        bake("msgAttachParamsFieldName", msgAttachParamsField)
+        bake("msgThumbPathMethodName", msgThumbPathMethod)
+        bake("msgAltThumbMethodName", msgAltThumbMethod)
+        bake("msgRichThumbMethodName", msgRichThumbMethod)
+        bake("msgRichHrefMethodName", msgRichHrefMethod)
+        bake("msgMediaSizeMethodName", msgMediaSizeMethod)
 
         // Hook enter animation: if ChatPreview renders the Peek & Pop preview, skip default enter.
         enterMethod.addInstructions(
