@@ -1,3 +1,9 @@
+## [1.13.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.13.0...v1.13.1) (2026-12-14)
+
+### 🐛 Bug Fixes
+
+* **Zalo:** avoid ART VerifyError in ChatView.onViewCreated ([856c067](https://github.com/anhtuan1402/aqua-patches/commit/856c0673b3a4f20632f431d943d0cf1cc7be2e6e))
+
 ## [1.13.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.12.0...v1.13.0) (2026-12-14)
 
 ### ✨ New Features
