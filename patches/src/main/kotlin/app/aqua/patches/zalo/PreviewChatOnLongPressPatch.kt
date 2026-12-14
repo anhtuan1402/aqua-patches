@@ -1113,17 +1113,16 @@ val previewChatOnLongPressPatch = patch(
             """.trimIndent(),
         )
 
-        // 2. ChatView onViewCreated (hide action bar, input bar, compose panel; lock drawer)
-        val viewCreatedReturns = chatViewCreatedMethod.implementation!!.instructions.withIndex()
-            .filter { it.value.opcode == Opcode.RETURN_VOID }
-            .map { it.index }
-        check(viewCreatedReturns.isNotEmpty())
-        viewCreatedReturns.asReversed().forEach { index ->
-            chatViewCreatedMethod.addInstructions(
-                index,
-                "invoke-static {p0, p1}, $CHAT_PREVIEW->onPreviewChatViewCreated(Ljava/lang/Object;Landroid/view/View;)V",
-            )
-        }
+        // 2. ChatView onViewCreated (hide action bar, input bar, compose panel; lock drawer).
+        // Inject immediately after super.onViewCreated because D8/R8 reuses p0/p1 registers
+        // for local Flow variables before return-void, which triggers ART VerifyError.
+        val afterSuperIndex = viewCreatedInsns.indexOfFirst {
+            it.opcode == Opcode.INVOKE_SUPER || it.opcode == Opcode.INVOKE_SUPER_RANGE
+        }.let { idx -> if (idx >= 0) idx + 1 else 0 }
+        chatViewCreatedMethod.addInstructions(
+            afterSuperIndex,
+            "invoke-static {p0, p1}, $CHAT_PREVIEW->onPreviewChatViewCreated(Ljava/lang/Object;Landroid/view/View;)V",
+        )
 
         // 3. ChatView onResume (skip seen flush, friend-req seen, window/system bar/camera/focus/permission side-effects)
         check(chatResumeMethod.implementation!!.registerCount >= 3)
