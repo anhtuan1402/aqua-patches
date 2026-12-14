@@ -1104,7 +1104,7 @@
     },
     {
       "name": "Liquid Glass navigation bar",
-      "description": "Moves Facebook's navigation tab bar to the bottom and renders a real-time GPU Liquid Glass floating bar (AGSL refraction, color-adapting edge light, spring capsule, magnifying press droplet) with auto-hide on scroll and live Aqua Settings toggles.",
+      "description": "Moves Facebook's navigation tab bar to the bottom as a compact iOS-style floating pill styled in crisp Facebook Light/Dark colors with native scroll-away auto-hide and live Aqua Settings toggles.",
       "default": true,
       "category": null,
       "compatiblePackages": [
