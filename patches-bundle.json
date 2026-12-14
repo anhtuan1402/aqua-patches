@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-14T11:25:14",
-  "description": "## [1.11.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.10.0...v1.11.0) (2026-12-14)\n\n### ✨ New Features\n\n* **Messenger:** adopt HushMessenger native chat preview sizing/scroll and frosted floating tab bar ([017c98d](https://github.com/anhtuan1402/aqua-patches/commit/017c98d9411c4ac7993215b99930c5b748d31670))",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.11.0/patches-1.11.0.mpp",
+  "created_at": "2026-12-14T14:01:00",
+  "description": "## [1.11.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.11.0...v1.11.1) (2026-12-14)\n\n### 🐛 Bug Fixes\n\n* **Zalo:** fix long-press chat preview bubble width, message text, and header extraction ([8cb79fc](https://github.com/anhtuan1402/aqua-patches/commit/8cb79fcb5ce9d4be0c8b15235fe740c3994eb2f5))",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.11.1/patches-1.11.1.mpp",
   "signature_download_url": "",
-  "version": "1.11.0"
+  "version": "1.11.1"
 }
