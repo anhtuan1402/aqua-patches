@@ -1,3 +1,9 @@
+## [1.11.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.10.0...v1.11.0) (2026-12-14)
+
+### ✨ New Features
+
+* **Messenger:** adopt HushMessenger native chat preview sizing/scroll and frosted floating tab bar ([017c98d](https://github.com/anhtuan1402/aqua-patches/commit/017c98d9411c4ac7993215b99930c5b748d31670))
+
 ## [1.10.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.9.0...v1.10.0) (2026-12-14)
 
 ### ✨ New Features
