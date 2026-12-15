@@ -19,9 +19,10 @@ object Constants {
     val COMPATIBILITY_MESSENGER = Compatibility(
         name = "Messenger",
         packageName = "com.facebook.orca",
-        apkFileType = ApkFileType.APK,
+        apkFileType = ApkFileType.APKM,
         appIconColor = 0x0084FF,
         targets = listOf(
+            AppTarget(version = "590.0.0.61.199", minSdk = 28),
             AppTarget(version = "589.0.0.118.98", minSdk = 28),
         ),
     )
@@ -29,9 +30,10 @@ object Constants {
     val COMPATIBILITY_FACEBOOK = Compatibility(
         name = "Facebook",
         packageName = "com.facebook.katana",
-        apkFileType = ApkFileType.APKS,
+        apkFileType = ApkFileType.APKM,
         appIconColor = 0x0866FF,
         targets = listOf(
+            AppTarget(version = "590.1.0.55.111", minSdk = 30),
             AppTarget(version = "590.0.0.3.111", minSdk = 30),
         ),
     )

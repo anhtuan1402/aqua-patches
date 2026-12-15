@@ -31,6 +31,7 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+import app.aqua.extension.glass.LensEffect;
 import app.aqua.extension.zalo.settings.AquaPrefs;
 
 /**
@@ -58,6 +59,23 @@ public final class LiquidGlassNavBar {
             AquaPrefs.LIQUID_GLASS_NAV_BAR,
             AquaPrefs.DEFAULT_LIQUID_GLASS_NAV_BAR
         );
+    }
+
+    public static boolean isLiquidStyle(Context context) {
+        return AquaPrefs.getInt(
+            context,
+            AquaPrefs.LIQUID_GLASS_STYLE,
+            AquaPrefs.DEFAULT_LIQUID_GLASS_STYLE
+        ) == AquaPrefs.GLASS_STYLE_LIQUID;
+    }
+
+    public static float glassTint(Context context) {
+        int pct = Math.max(0, Math.min(100, AquaPrefs.getInt(
+            context,
+            AquaPrefs.LIQUID_GLASS_TRANSPARENCY,
+            AquaPrefs.DEFAULT_LIQUID_GLASS_TRANSPARENCY
+        )));
+        return (100 - pct) / 100f;
     }
 
     /**
@@ -189,11 +207,15 @@ public final class LiquidGlassNavBar {
         }
 
         boolean darkMode = ZaloUi.isDarkMode(context, tabBar);
+        boolean liquidStyle = isLiquidStyle(context);
+        float tint = glassTint(context);
         holder.applied = true;
 
         ensureGlassLayers(holder);
         holder.surfaceView.setDarkMode(darkMode);
+        holder.surfaceView.setAlpha(liquidStyle && Build.VERSION.SDK_INT >= 33 ? 0.42f : 1f);
         holder.backdropView.setDarkMode(darkMode);
+        holder.backdropView.setOpticalConfig(liquidStyle, tint);
         holder.backdropView.setVisibility(View.VISIBLE);
         holder.surfaceView.setVisibility(View.VISIBLE);
 
@@ -461,6 +483,10 @@ public final class LiquidGlassNavBar {
         private boolean capturing;
         private boolean darkMode;
         private boolean vibrancyApplied;
+        private boolean liquidStyle = true;
+        private float opticalTint = 0.15f;
+        private LensEffect opticalLens;
+        private boolean opticalFailed;
         private long lastCaptureMs;
 
         GlassBackdropView(Context context, Holder holder) {
@@ -480,7 +506,50 @@ public final class LiquidGlassNavBar {
             if (this.darkMode != darkMode || !vibrancyApplied) {
                 this.darkMode = darkMode;
                 updateVibrancy(darkMode);
+                applyOpticalEffect();
                 invalidate();
+            }
+        }
+
+        void setOpticalConfig(boolean liquidStyle, float tint) {
+            this.liquidStyle = liquidStyle;
+            this.opticalTint = tint;
+            applyOpticalEffect();
+            invalidate();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            applyOpticalEffect();
+        }
+
+        private void applyOpticalEffect() {
+            if (Build.VERSION.SDK_INT >= 33 && liquidStyle && !opticalFailed) {
+                int w = getWidth();
+                int h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                try {
+                    if (opticalLens == null) {
+                        opticalLens = new LensEffect(this, true);
+                    }
+                    float density = getResources().getDisplayMetrics().density;
+                    opticalLens.setOpticalAppearance(darkMode, density, opticalTint);
+                    opticalLens.setSlot(2, 0f, 0f, w, h, h * 0.5f, 0f, 1f, 0f);
+                    opticalLens.apply();
+                    return;
+                } catch (Throwable ignored) {
+                    opticalFailed = true;
+                    opticalLens = null;
+                }
+            }
+            if (opticalLens != null) {
+                opticalLens.clear();
+                opticalLens = null;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                float radius = dpf(getContext(), 12.5f);
+                setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
             }
         }
 
