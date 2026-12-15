@@ -5,9 +5,11 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -18,6 +20,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ShapeDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -96,6 +99,8 @@ public final class ChatPreview {
         new WeakHashMap<>();
     private static final Map<Object, PreviewSession> PREVIEW_CHATS =
         Collections.synchronizedMap(new IdentityHashMap<>());
+    private static final Map<Object, WeakReference<PreviewSession>> PREVIEW_HOST_VIEW_MANAGERS =
+        Collections.synchronizedMap(new IdentityHashMap<>());
     private static final WeakHashMap<Object, WeakReference<PreviewSession>> MENU_SESSIONS =
         new WeakHashMap<>();
 
@@ -124,6 +129,19 @@ public final class ChatPreview {
     private static String childManagerFieldName() { return ""; }
     private static String viewManagerShowMethodName() { return ""; }
     private static String viewManagerDestroyChildrenMethodName() { return ""; }
+    private static String activityViewManagerFieldName() { return ""; }
+    private static String viewManagerTagFieldName() { return ""; }
+    private static String viewManagerShowClassMethodName() { return ""; }
+    private static String avatarSlotsFieldName() { return ""; }
+    private static String z2dBitmapFieldName() { return ""; }
+    private static String z2dDrawableFieldName() { return ""; }
+    private static String avatarDefaultDrawableFieldName() { return ""; }
+    private static String avatarSlotCountFieldName() { return ""; }
+    private static String convTitleFieldName() { return ""; }
+    private static String convAvatarFieldName() { return ""; }
+    private static String profileAvatarFieldName() { return ""; }
+    private static String convGroupMethodName() { return ""; }
+    private static String groupAvatarFieldName() { return ""; }
     private static String chatViewClassName() { return ""; }
     private static String chatBundleClassName() { return ""; }
     private static String chatBundleBuildMethodName() { return ""; }
@@ -252,8 +270,110 @@ public final class ChatPreview {
         PreviewSession session = PREVIEW_CHATS.remove(chatView);
         if (session != null) {
             session.destroyed = true;
+            if (session.childManager != null) {
+                PREVIEW_HOST_VIEW_MANAGERS.remove(session.childManager);
+            }
         }
         clearConvActiveFlag(chatView);
+    }
+
+    public static Object unwrapNonPreviewChat(Object chatView) {
+        return isPreviewChat(chatView) ? null : chatView;
+    }
+
+    public static boolean isPreviewHostViewManager(Object viewManager) {
+        if (viewManager == null) return false;
+        WeakReference<PreviewSession> ref = PREVIEW_HOST_VIEW_MANAGERS.get(viewManager);
+        PreviewSession session = ref != null ? ref.get() : null;
+        return session != null && !session.destroyed && isPreviewChat(session.chatView);
+    }
+
+    public static void pushOnActivityViewManager(
+        Object chatView,
+        int reqCode,
+        int animType,
+        Bundle args,
+        Class<?> cls
+    ) {
+        PreviewSession session = chatView != null ? PREVIEW_CHATS.get(chatView) : null;
+        redirectClassPush(session, chatView, cls, args, reqCode, null, animType, true);
+    }
+
+    public static void redirectViewManagerPush(
+        Object viewManager,
+        Class<?> cls,
+        Bundle args,
+        int reqCode,
+        String tag,
+        int animType,
+        boolean addToBackStack
+    ) {
+        WeakReference<PreviewSession> ref = viewManager != null
+            ? PREVIEW_HOST_VIEW_MANAGERS.get(viewManager)
+            : null;
+        PreviewSession session = ref != null ? ref.get() : null;
+        redirectClassPush(session, null, cls, args, reqCode, tag, animType, addToBackStack);
+    }
+
+    public static void redirectViewManagerPushSimple(
+        Object viewManager,
+        Class<?> cls,
+        Bundle args,
+        int animType,
+        boolean addToBackStack
+    ) {
+        WeakReference<PreviewSession> ref = viewManager != null
+            ? PREVIEW_HOST_VIEW_MANAGERS.get(viewManager)
+            : null;
+        PreviewSession session = ref != null ? ref.get() : null;
+        redirectClassPush(session, null, cls, args, 0, null, animType, addToBackStack);
+    }
+
+    private static void redirectClassPush(
+        PreviewSession session,
+        Object chatView,
+        Class<?> cls,
+        Bundle args,
+        int reqCode,
+        String tag,
+        int animType,
+        boolean addToBackStack
+    ) {
+        if (cls == null) return;
+        try {
+            Activity activity = null;
+            PreviewChatHostLayout host = session != null ? session.hostRef.get() : null;
+            if (host != null) {
+                activity = ZaloEnv.activityOf(host.getContext());
+            }
+            if (activity == null && chatView != null) {
+                Object ctx = invokeNoArgObject(chatView, "getContext");
+                if (ctx instanceof Context) activity = ZaloEnv.activityOf((Context) ctx);
+            }
+            if (activity == null && session != null && session.menuView != null) {
+                Object ctx = invokeNoArgObject(session.menuView, "getContext");
+                if (ctx instanceof Context) activity = ZaloEnv.activityOf((Context) ctx);
+            }
+            if (activity == null) return;
+
+            String actMgrField = activityViewManagerFieldName();
+            String showClassMethod = viewManagerShowClassMethodName();
+            if (actMgrField.isEmpty() || showClassMethod.isEmpty()) return;
+
+            Object actMgr = readField(activity, actMgrField);
+            if (actMgr == null) return;
+
+            String tagField = viewManagerTagFieldName();
+            if (!tagField.isEmpty()) {
+                clearObjectField(actMgr, tagField);
+            }
+            Method showFn = findMethodByNameAndArity(actMgr.getClass(), showClassMethod, 6);
+            if (showFn != null) {
+                showFn.invoke(actMgr, cls, args, reqCode, tag, animType, addToBackStack);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to redirect preview viewer push", t);
+        }
     }
 
     // ---- Lifecycle hooks invoked from ConversationContextMenuView ----
@@ -364,7 +484,7 @@ public final class ChatPreview {
             // resolves PREVIEW_CHAT_CONTAINER_ID when hosting Zalo's native ChatView.
             FrameLayout chatArea = new FrameLayout(context);
             LinearLayout previewCard = buildPreviewCardShell(
-                context, rowInfo, dark, vi, chatArea
+                context, highlightView, item, ownerId, rowInfo, dark, vi, chatArea
             );
             previewCard.setTag(PREVIEW_CARD_TAG);
             FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(cardWidth, cardHeight);
@@ -573,8 +693,9 @@ public final class ChatPreview {
             chatCtor.setAccessible(true);
             chatView = chatCtor.newInstance();
 
-            PreviewSession session = new PreviewSession(menuView, chatView, ownerId, host);
+            PreviewSession session = new PreviewSession(menuView, chatView, childMgr, ownerId, host);
             PREVIEW_CHATS.put(chatView, session);
+            PREVIEW_HOST_VIEW_MANAGERS.put(childMgr, new WeakReference<>(session));
             MENU_SESSIONS.put(menuView, new WeakReference<>(session));
 
             showFn.invoke(
@@ -591,7 +712,10 @@ public final class ChatPreview {
         } catch (Throwable t) {
             Log.w(TAG, "Failed to host native ChatView; falling back", t);
             if (chatView != null) {
-                PREVIEW_CHATS.remove(chatView);
+                PreviewSession failed = PREVIEW_CHATS.remove(chatView);
+                if (failed != null && failed.childManager != null) {
+                    PREVIEW_HOST_VIEW_MANAGERS.remove(failed.childManager);
+                }
             }
             MENU_SESSIONS.remove(menuView);
             return false;
@@ -605,6 +729,9 @@ public final class ChatPreview {
         if (session != null) {
             session.destroyed = true;
             PREVIEW_CHATS.remove(session.chatView);
+            if (session.childManager != null) {
+                PREVIEW_HOST_VIEW_MANAGERS.remove(session.childManager);
+            }
             clearConvActiveFlag(session.chatView);
         }
         String mgrField = childManagerFieldName();
@@ -721,6 +848,9 @@ public final class ChatPreview {
 
     private static LinearLayout buildPreviewCardShell(
         Context context,
+        View highlightView,
+        Object item,
+        String ownerId,
         RowInfo rowInfo,
         boolean dark,
         boolean vi,
@@ -761,7 +891,17 @@ public final class ChatPreview {
         header.setBackgroundColor(headerBg);
         header.setPadding(dp(context, 14), dp(context, 9), dp(context, 14), dp(context, 9));
 
-        View avatarView = buildAvatarView(context, rowInfo, dark);
+        TextView titleTv = new TextView(context);
+        titleTv.setText(!TextUtils.isEmpty(rowInfo.title) ? rowInfo.title : (vi ? "Đoạn chat" : "Conversation"));
+        titleTv.setTextColor(titleColor);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+
+        View avatarView = buildAvatarView(
+            context, highlightView, item, ownerId, rowInfo, dark, titleTv, vi
+        );
         LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(
             dp(context, 36), dp(context, 36)
         );
@@ -773,14 +913,6 @@ public final class ChatPreview {
         LinearLayout.LayoutParams titleColLp = new LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         );
-
-        TextView titleTv = new TextView(context);
-        titleTv.setText(!TextUtils.isEmpty(rowInfo.title) ? rowInfo.title : (vi ? "Đoạn chat" : "Conversation"));
-        titleTv.setTextColor(titleColor);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        titleTv.setSingleLine(true);
-        titleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(titleTv, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
@@ -1135,20 +1267,26 @@ public final class ChatPreview {
         }
     }
 
-    private static View buildAvatarView(Context context, RowInfo rowInfo, boolean dark) {
-        if (rowInfo.avatarBitmap != null) {
-            ImageView iv = new ImageView(context);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setImageBitmap(rowInfo.avatarBitmap);
-            iv.setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View view, Outline outline) {
-                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
-                }
-            });
-            iv.setClipToOutline(true);
-            return iv;
-        }
+    private static View buildAvatarView(
+        Context context,
+        View highlightView,
+        Object item,
+        String ownerId,
+        RowInfo rowInfo,
+        boolean dark,
+        TextView titleTv,
+        boolean vi
+    ) {
+        int avatarSizePx = dp(context, 48);
+        FrameLayout container = new FrameLayout(context);
+        container.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        container.setClipToOutline(true);
+
         TextView initial = new TextView(context);
         String letter = "?";
         if (!TextUtils.isEmpty(rowInfo.title)) {
@@ -1163,7 +1301,118 @@ public final class ChatPreview {
         circle.setShape(GradientDrawable.OVAL);
         circle.setColor(dark ? 0xFF2B6CB0 : 0xFF0068FF);
         initial.setBackground(circle);
-        return initial;
+        container.addView(initial, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        ImageView iv = new ImageView(context);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setAlpha(0f);
+        container.addView(iv, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        String cacheKey = !TextUtils.isEmpty(ownerId) ? ("avt:" + ownerId) : null;
+        int[] bestSlotCount = new int[1];
+        boolean[] hasModuleBitmap = new boolean[1];
+
+        Bitmap immediate = rowInfo.avatarBitmap;
+        if (immediate != null && !immediate.isRecycled()) {
+            iv.setImageBitmap(immediate);
+            iv.setAlpha(1f);
+            bestSlotCount[0] = 1;
+            hasModuleBitmap[0] = true;
+            if (cacheKey != null) MEDIA_BITMAP_CACHE.put(cacheKey, immediate);
+        } else if (cacheKey != null) {
+            Bitmap cached = MEDIA_BITMAP_CACHE.get(cacheKey);
+            if (cached != null && !cached.isRecycled()) {
+                iv.setImageBitmap(cached);
+                iv.setAlpha(1f);
+            }
+        }
+
+        // ConversationContextMenuView.I5() binds highlightView (Q6 -> Lvd20.c -> async Ldu5)
+        // AFTER e7() -> onShowPreview(). Poll briefly so the real avatar (or group collage)
+        // fades in as soon as Zalo binds the cloned row and decodes member avatars.
+        if (highlightView != null) {
+            long[] delays = { 40L, 140L, 320L, 700L, 1400L };
+            WeakReference<ImageView> ivRef = new WeakReference<>(iv);
+            WeakReference<TextView> initRef = new WeakReference<>(initial);
+            WeakReference<TextView> titleRef = new WeakReference<>(titleTv);
+            WeakReference<View> hlRef = new WeakReference<>(highlightView);
+            for (long delay : delays) {
+                iv.postDelayed(() -> {
+                    ImageView target = ivRef.get();
+                    View hl = hlRef.get();
+                    if (target == null || hl == null || !target.isAttachedToWindow()) return;
+
+                    if (TextUtils.isEmpty(rowInfo.title)) {
+                        RowInfo refreshed = new RowInfo();
+                        extractFromModuleView(target.getContext(), hl, refreshed, null, null);
+                        if (!TextUtils.isEmpty(refreshed.title)) {
+                            rowInfo.title = refreshed.title;
+                            TextView ttv = titleRef.get();
+                            if (ttv != null) ttv.setText(refreshed.title);
+                            TextView itv = initRef.get();
+                            if (itv != null) {
+                                itv.setText(refreshed.title.trim().substring(0, 1).toUpperCase(Locale.getDefault()));
+                            }
+                        }
+                    }
+
+                    int[] loadedCount = new int[1];
+                    int[] expectedCount = new int[] { 1 };
+                    RowInfo pollInfo = new RowInfo();
+                    extractFromModuleView(target.getContext(), hl, pollInfo, loadedCount, expectedCount);
+                    Bitmap bmp = pollInfo.avatarBitmap;
+                    if (bmp != null && !bmp.isRecycled()) {
+                        int count = Math.max(1, loadedCount[0]);
+                        if (!hasModuleBitmap[0] || count > bestSlotCount[0]) {
+                            boolean firstShow = target.getDrawable() == null || target.getAlpha() < 0.05f;
+                            bestSlotCount[0] = count;
+                            hasModuleBitmap[0] = true;
+                            target.setImageBitmap(bmp);
+                            if (firstShow) {
+                                target.animate().alpha(1f).setDuration(140L).start();
+                            } else {
+                                target.setAlpha(1f);
+                            }
+                            if (cacheKey != null) MEDIA_BITMAP_CACHE.put(cacheKey, bmp);
+                        }
+                    }
+                }, delay);
+            }
+        }
+
+        // Parallel fallback: if highlightView hasn't produced a bitmap yet, fetch avatar URL from item.
+        if (!hasModuleBitmap[0] && item != null) {
+            List<String> urls = extractAvatarUrlsFromItem(item);
+            if (!urls.isEmpty()) {
+                WeakReference<ImageView> ivRef = new WeakReference<>(iv);
+                MEDIA_EXECUTOR.execute(() -> {
+                    for (String url : urls) {
+                        Bitmap downloaded = downloadBitmap(url, avatarSizePx, avatarSizePx);
+                        if (downloaded == null || downloaded.isRecycled()) continue;
+                        if (cacheKey != null) MEDIA_BITMAP_CACHE.put(cacheKey, downloaded);
+                        ImageView target = ivRef.get();
+                        if (target == null) return;
+                        target.post(() -> {
+                            if (!target.isAttachedToWindow() || hasModuleBitmap[0]) return;
+                            boolean firstShow = target.getDrawable() == null || target.getAlpha() < 0.05f;
+                            target.setImageBitmap(downloaded);
+                            if (firstShow) {
+                                target.animate().alpha(1f).setDuration(140L).start();
+                            } else {
+                                target.setAlpha(1f);
+                            }
+                        });
+                        return;
+                    }
+                });
+            }
+        }
+
+        return container;
     }
 
     private static View buildMessageBubble(
@@ -2367,7 +2616,7 @@ public final class ChatPreview {
             for (ImageView iv : imageViews) {
                 if (iv.getVisibility() != View.VISIBLE) continue;
                 Drawable d = iv.getDrawable();
-                if (d == null) continue;
+                if (!isRealAvatarDrawable(d, null)) continue;
                 int w = iv.getWidth() > 0 ? iv.getWidth() : d.getIntrinsicWidth();
                 int h = iv.getHeight() > 0 ? iv.getHeight() : d.getIntrinsicHeight();
                 if (w >= minAvatarPx && h >= minAvatarPx) {
@@ -2393,19 +2642,27 @@ public final class ChatPreview {
 
             // Zalo's main conversation rows (TabMsgCommonItemModuleView / NormalMsgModuleView)
             // draw text & avatar via custom canvas ModulesView rather than child TextViews/ImageViews.
-            extractFromModuleView(context, highlightView, info);
+            extractFromModuleView(context, highlightView, info, null, null);
         }
         return info;
     }
 
-    private static void extractFromModuleView(Context context, View highlightView, RowInfo info) {
+    private static void extractFromModuleView(
+        Context context,
+        View highlightView,
+        RowInfo info,
+        int[] outLoadedCount,
+        int[] outExpectedCount
+    ) {
         try {
             if (info.avatarBitmap == null) {
                 Method getAvatar = findNoArgMethod(highlightView.getClass(), "getMAvatar");
                 if (getAvatar != null) {
                     Object avatarMod = getAvatar.invoke(highlightView);
                     if (avatarMod != null) {
-                        info.avatarBitmap = extractBitmapFromModule(avatarMod, dp(context, 48));
+                        info.avatarBitmap = extractBitmapFromModule(
+                            avatarMod, dp(context, 48), outLoadedCount, outExpectedCount
+                        );
                     }
                 }
             }
@@ -2472,7 +2729,53 @@ public final class ChatPreview {
         return null;
     }
 
-    private static Bitmap extractBitmapFromModule(Object mod, int targetSizePx) {
+    private static Bitmap extractBitmapFromModule(
+        Object mod,
+        int targetSizePx,
+        int[] outLoadedCount,
+        int[] outExpectedCount
+    ) {
+        Drawable defaultDrawable = asDrawable(readField(mod, avatarDefaultDrawableFieldName()));
+        String slotsField = avatarSlotsFieldName();
+        String bmpField = z2dBitmapFieldName();
+        String drwField = z2dDrawableFieldName();
+        String countField = avatarSlotCountFieldName();
+
+        if (!slotsField.isEmpty()) {
+            Object slotsObj = readField(mod, slotsField);
+            if (slotsObj instanceof Object[]) {
+                Object[] slots = (Object[]) slotsObj;
+                int activeCount = readIntField(mod, countField);
+                if (activeCount <= 0 || activeCount > slots.length) {
+                    activeCount = slots.length;
+                }
+                if (outExpectedCount != null && outExpectedCount.length > 0) {
+                    outExpectedCount[0] = activeCount;
+                }
+                List<Bitmap> bitmaps = new ArrayList<>(activeCount);
+                for (int i = 0; i < activeCount; i++) {
+                    Object slot = slots[i];
+                    if (slot == null) continue;
+                    Bitmap bmp = asValidBitmap(readField(slot, bmpField));
+                    if (bmp == null && !drwField.isEmpty()) {
+                        Drawable d = asDrawable(readField(slot, drwField));
+                        if (isRealAvatarDrawable(d, defaultDrawable)) {
+                            bmp = drawableToBitmap(d, targetSizePx);
+                        }
+                    }
+                    if (bmp != null && !bmp.isRecycled()) {
+                        bitmaps.add(bmp);
+                    }
+                }
+                if (outLoadedCount != null && outLoadedCount.length > 0) {
+                    outLoadedCount[0] = bitmaps.size();
+                }
+                if (bitmaps.size() == 1) return bitmaps.get(0);
+                if (bitmaps.size() >= 2) return composeGroupAvatarBitmap(bitmaps, targetSizePx);
+                return null;
+            }
+        }
+
         Class<?> cls = mod.getClass();
         while (cls != null && cls != Object.class) {
             for (Field f : cls.getDeclaredFields()) {
@@ -2481,17 +2784,15 @@ public final class ChatPreview {
                 if (Bitmap.class.isAssignableFrom(ft)) {
                     try {
                         f.setAccessible(true);
-                        Object v = f.get(mod);
-                        if (v instanceof Bitmap && !((Bitmap) v).isRecycled()) {
-                            return (Bitmap) v;
-                        }
+                        Bitmap bmp = asValidBitmap(f.get(mod));
+                        if (bmp != null) return bmp;
                     } catch (Throwable ignored) { }
                 } else if (Drawable.class.isAssignableFrom(ft)) {
                     try {
                         f.setAccessible(true);
-                        Object v = f.get(mod);
-                        if (v instanceof Drawable) {
-                            Bitmap bmp = drawableToBitmap((Drawable) v, targetSizePx);
+                        Drawable d = asDrawable(f.get(mod));
+                        if (isRealAvatarDrawable(d, defaultDrawable)) {
+                            Bitmap bmp = drawableToBitmap(d, targetSizePx);
                             if (bmp != null) return bmp;
                         }
                     } catch (Throwable ignored) { }
@@ -2502,8 +2803,97 @@ public final class ChatPreview {
         return null;
     }
 
+    private static boolean isRealAvatarDrawable(Drawable d, Drawable defaultDrawable) {
+        if (d == null || d == defaultDrawable) return false;
+        if (d instanceof ShapeDrawable) return false;
+        if (d instanceof BitmapDrawable) {
+            Bitmap b = ((BitmapDrawable) d).getBitmap();
+            return b != null && !b.isRecycled() && b.getWidth() > 0 && b.getHeight() > 0;
+        }
+        return d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0;
+    }
+
+    private static Bitmap asValidBitmap(Object obj) {
+        if (obj instanceof Bitmap) {
+            Bitmap b = (Bitmap) obj;
+            if (!b.isRecycled() && b.getWidth() > 0 && b.getHeight() > 0) return b;
+        }
+        return null;
+    }
+
+    private static Drawable asDrawable(Object obj) {
+        return obj instanceof Drawable ? (Drawable) obj : null;
+    }
+
+    private static Bitmap composeGroupAvatarBitmap(List<Bitmap> bitmaps, int sizePx) {
+        int count = Math.min(4, bitmaps.size());
+        if (count <= 0) return null;
+        if (count == 1) return bitmaps.get(0);
+
+        int size = Math.max(64, sizePx);
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setColor(0xFFFFFFFF);
+        borderPaint.setStrokeWidth(Math.max(1.5f, size * 0.03f));
+
+        if (count == 2) {
+            float r = size * 0.30f;
+            drawCircleBitmap(canvas, bitmaps.get(0), size * 0.34f, size * 0.36f, r, paint, borderPaint);
+            drawCircleBitmap(canvas, bitmaps.get(1), size * 0.66f, size * 0.64f, r, paint, borderPaint);
+        } else if (count == 3) {
+            float r = size * 0.25f;
+            drawCircleBitmap(canvas, bitmaps.get(0), size * 0.50f, size * 0.29f, r, paint, borderPaint);
+            drawCircleBitmap(canvas, bitmaps.get(1), size * 0.28f, size * 0.68f, r, paint, borderPaint);
+            drawCircleBitmap(canvas, bitmaps.get(2), size * 0.72f, size * 0.68f, r, paint, borderPaint);
+        } else {
+            float r = size * 0.23f;
+            drawCircleBitmap(canvas, bitmaps.get(0), size * 0.28f, size * 0.28f, r, paint, borderPaint);
+            drawCircleBitmap(canvas, bitmaps.get(1), size * 0.72f, size * 0.28f, r, paint, borderPaint);
+            drawCircleBitmap(canvas, bitmaps.get(2), size * 0.28f, size * 0.72f, r, paint, borderPaint);
+            drawCircleBitmap(canvas, bitmaps.get(3), size * 0.72f, size * 0.72f, r, paint, borderPaint);
+        }
+        return out;
+    }
+
+    private static void drawCircleBitmap(
+        Canvas canvas,
+        Bitmap src,
+        float cx,
+        float cy,
+        float radius,
+        Paint paint,
+        Paint borderPaint
+    ) {
+        if (src == null || src.isRecycled()) return;
+        int sw = src.getWidth();
+        int sh = src.getHeight();
+        if (sw <= 0 || sh <= 0) return;
+
+        BitmapShader shader = new BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        Matrix matrix = new Matrix();
+        float scale = Math.max((radius * 2f) / sw, (radius * 2f) / sh);
+        float dx = cx - sw * scale * 0.5f;
+        float dy = cy - sh * scale * 0.5f;
+        matrix.setScale(scale, scale);
+        matrix.postTranslate(dx, dy);
+        shader.setLocalMatrix(matrix);
+        paint.setShader(shader);
+
+        canvas.drawCircle(cx, cy, radius, paint);
+        canvas.drawCircle(cx, cy, radius, borderPaint);
+        paint.setShader(null);
+    }
+
     private static String extractTitleFromItem(Object item) {
         try {
+            Object conv = findConversationObject(item);
+            if (conv != null && !convTitleFieldName().isEmpty()) {
+                String title = trimOrNull(asString(readField(conv, convTitleFieldName())));
+                if (!TextUtils.isEmpty(title)) return title;
+            }
             Object profile = findProfileObject(item, 0);
             if (profile != null) {
                 // ContactProfile.toString() has a stable format: "ContactProfile{uid='...', dpn='...'}"
@@ -2520,6 +2910,59 @@ public final class ChatPreview {
                 }
             }
         } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static List<String> extractAvatarUrlsFromItem(Object item) {
+        List<String> urls = new ArrayList<>();
+        if (item == null) return urls;
+        try {
+            Object conv = findConversationObject(item);
+            if (conv != null) {
+                String convAvt = trimOrNull(asString(readField(conv, convAvatarFieldName())));
+                if (isHttpUrl(convAvt) && !urls.contains(convAvt)) urls.add(convAvt);
+
+                String groupMethod = convGroupMethodName();
+                String groupField = groupAvatarFieldName();
+                if (!groupMethod.isEmpty() && !groupField.isEmpty()) {
+                    Object groupInfo = invokeNoArgObject(conv, groupMethod);
+                    String groupAvt = trimOrNull(asString(readField(groupInfo, groupField)));
+                    if (isHttpUrl(groupAvt) && !urls.contains(groupAvt)) urls.add(groupAvt);
+                }
+            }
+            Object profile = findProfileObject(item, 0);
+            if (profile != null && !profileAvatarFieldName().isEmpty()) {
+                String profAvt = trimOrNull(asString(readField(profile, profileAvatarFieldName())));
+                if (isHttpUrl(profAvt) && !urls.contains(profAvt)) urls.add(profAvt);
+            }
+        } catch (Throwable ignored) { }
+        return urls;
+    }
+
+    private static boolean isHttpUrl(String s) {
+        return !TextUtils.isEmpty(s) && (s.startsWith("http://") || s.startsWith("https://"));
+    }
+
+    private static Object findConversationObject(Object obj) {
+        if (obj == null) return null;
+        if ("com.zing.zalo.data.chat.model.tabmessage.Conversation".equals(obj.getClass().getName())) {
+            return obj;
+        }
+        Class<?> cls = obj.getClass();
+        while (cls != null && cls != Object.class) {
+            for (Field f : cls.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                String tn = f.getType().getName();
+                if (tn.endsWith(".Conversation")) {
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(obj);
+                        if (v != null) return v;
+                    } catch (Throwable ignored) { }
+                }
+            }
+            cls = cls.getSuperclass();
+        }
         return null;
     }
 
@@ -2602,7 +3045,8 @@ public final class ChatPreview {
                 RenderEffect effect = RenderEffect.createBlurEffect(22f, 22f, Shader.TileMode.CLAMP);
                 for (int i = 0; i < contentGroup.getChildCount(); i++) {
                     View child = contentGroup.getChildAt(i);
-                    if (child != null && child != branch && child.getVisibility() == View.VISIBLE) {
+                    if (child != null && child != branch && child.getVisibility() == View.VISIBLE
+                        && !child.getClass().getName().contains("AnimationLayout")) {
                         child.setRenderEffect(effect);
                         blurred.add(new WeakReference<>(child));
                     }
@@ -3032,16 +3476,50 @@ public final class ChatPreview {
         }
     }
 
+    private static Object invokeNoArgObject(Object target, String methodName) {
+        if (target == null || methodName == null || methodName.isEmpty()) return null;
+        try {
+            Method m = findNoArgMethod(target.getClass(), methodName);
+            if (m != null) return m.invoke(target);
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static void clearObjectField(Object target, String name) {
+        if (target == null || name == null || name.isEmpty()) return;
+        Class<?> cur = target.getClass();
+        while (cur != null && cur != Object.class) {
+            try {
+                Field f = cur.getDeclaredField(name);
+                f.setAccessible(true);
+                f.set(target, null);
+                return;
+            } catch (NoSuchFieldException ignored) {
+                cur = cur.getSuperclass();
+            } catch (Throwable ignored) {
+                return;
+            }
+        }
+    }
+
     private static final class PreviewSession {
         final Object menuView;
         final Object chatView;
+        final Object childManager;
         final String ownerId;
         final WeakReference<PreviewChatHostLayout> hostRef;
         volatile boolean destroyed;
 
-        PreviewSession(Object menuView, Object chatView, String ownerId, PreviewChatHostLayout host) {
+        PreviewSession(
+            Object menuView,
+            Object chatView,
+            Object childManager,
+            String ownerId,
+            PreviewChatHostLayout host
+        ) {
             this.menuView = menuView;
             this.chatView = chatView;
+            this.childManager = childManager;
             this.ownerId = ownerId;
             this.hostRef = new WeakReference<>(host);
         }
@@ -3050,19 +3528,14 @@ public final class ChatPreview {
     /**
      * Container hosting Zalo's native ChatView inside the Peek card.
      * Consumes window insets so ChatFrameLayout doesn't add Activity status/nav bar padding,
-     * lets vertical scroll/fling pass smoothly to SwipeItemListView, and intercepts taps or
-     * horizontal swipe gestures so nothing launches viewers, replies, or drawers.
+     * and passes all touch gestures (vertical/horizontal scroll, taps on media/files/links,
+     * long-press message menus, reactions) straight through to ChatView while catching
+     * unhandled taps on empty regions so they don't dismiss the backdrop scrim.
      */
     private static final class PreviewChatHostLayout extends FrameLayout {
-        private final int touchSlop;
-        private float downX;
-        private float downY;
-        private boolean scrolling;
-
         PreviewChatHostLayout(Context context) {
             super(context);
-            this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-            setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         }
 
         @Override
@@ -3073,34 +3546,16 @@ public final class ChatPreview {
         @Override
         public boolean onInterceptTouchEvent(MotionEvent ev) {
             int action = ev.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                downX = ev.getX();
-                downY = ev.getY();
-                scrolling = false;
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
                 ViewParent p = getParent();
                 if (p != null) p.requestDisallowInterceptTouchEvent(true);
-                return false;
-            }
-            if (action == MotionEvent.ACTION_MOVE) {
-                float dx = Math.abs(ev.getX() - downX);
-                float dy = Math.abs(ev.getY() - downY);
-                if (dy > touchSlop && dy >= dx) {
-                    scrolling = true;
-                    ViewParent p = getParent();
-                    if (p != null) p.requestDisallowInterceptTouchEvent(true);
-                    return false;
-                }
-                return dx > touchSlop && dx > dy * 1.25f;
-            }
-            if (action == MotionEvent.ACTION_UP && !scrolling) {
-                return true;
             }
             return false;
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP && !scrolling) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
                 performClick();
             }
             return true;
