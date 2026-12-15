@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-15T02:10:19",
-  "description": "## [1.13.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.13.1...v1.13.2) (2026-12-15)\n\n### 🐛 Bug Fixes\n\n* **Zalo:** enable preview interaction routing and header avatar loading ([56fea4d](https://github.com/anhtuan1402/aqua-patches/commit/56fea4d6a7b7296e1623dbdc688a2fd6f2ef82ab))",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.13.2/patches-1.13.2.mpp",
+  "created_at": "2026-12-15T08:27:00",
+  "description": "## [1.14.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.13.2...v1.14.0) (2026-12-15)\n\n### ✨ New Features\n\n* add refractive Liquid Glass, live preview, Material 3 switches, Facebook app icon switcher, and 590.x support ([53cea47](https://github.com/anhtuan1402/aqua-patches/commit/53cea47029aed9090ab863eb22e9fbe6ae12ada2))",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.14.0/patches-1.14.0.mpp",
   "signature_download_url": "",
-  "version": "1.13.2"
+  "version": "1.14.0"
 }
