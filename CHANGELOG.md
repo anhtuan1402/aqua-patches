@@ -1,3 +1,9 @@
+## [1.13.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.13.1...v1.13.2) (2026-12-15)
+
+### 🐛 Bug Fixes
+
+* **Zalo:** enable preview interaction routing and header avatar loading ([56fea4d](https://github.com/anhtuan1402/aqua-patches/commit/56fea4d6a7b7296e1623dbdc688a2fd6f2ef82ab))
+
 ## [1.13.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.13.0...v1.13.1) (2026-12-14)
 
 ### 🐛 Bug Fixes
