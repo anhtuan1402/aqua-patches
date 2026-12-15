@@ -1,3 +1,9 @@
+## [1.14.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.0...v1.14.1) (2026-12-15)
+
+### 🐛 Bug Fixes
+
+* **Facebook:** exclude notification badge bounds from picture detection to prevent badged icons shrinking ([0ff92bf](https://github.com/anhtuan1402/aqua-patches/commit/0ff92bf3fbbfe5bc68f7b3bda6ea5852d6193032))
+
 ## [1.14.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.13.2...v1.14.0) (2026-12-15)
 
 ### ✨ New Features
