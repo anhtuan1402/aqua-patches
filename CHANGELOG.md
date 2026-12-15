@@ -1,3 +1,9 @@
+## [1.14.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.1...v1.14.2) (2026-12-15)
+
+### 🐛 Bug Fixes
+
+* **Zalo:** render Liquid Glass backdrop via hardware RenderNode with ViewPager scroll offset ([559f9fc](https://github.com/anhtuan1402/aqua-patches/commit/559f9fce49e018a94aa8cdba945a77078975dd6d))
+
 ## [1.14.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.0...v1.14.1) (2026-12-15)
 
 ### 🐛 Bug Fixes
