@@ -604,11 +604,22 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private static boolean picture(Bitmap bm) {
+        return pictureExcluding(bm, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
+    }
+
+    /**
+     * Returns true when the non-badge pixels of {@code bm} look like a multi-tone photo (e.g.
+     * profile avatar) rather than a monochrome tab icon. Excludes the full bounding box of any
+     * red notification badge so white digits or white cutout borders inside the badge never
+     * fool the luminance variance check into classifying a badged icon as a photo.
+     */
+    private static boolean pictureExcluding(Bitmap bm, int exL, int exT, int exR, int exB) {
         int w = bm.getWidth(), h = bm.getHeight();
         double sum = 0, sq = 0;
         int n = 0;
         for (int y = 0; y < h; y += 2) {
             for (int x = 0; x < w; x += 2) {
+                if (x >= exL && x <= exR && y >= exT && y <= exB) continue;
                 int p = bm.getPixel(x, y);
                 if (Color.alpha(p) < 220 || badgeRed(p)) continue;
                 double lum = 0.299 * Color.red(p) + 0.587 * Color.green(p) + 0.114 * Color.blue(p);
@@ -620,6 +631,26 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
         if (n < 20) return false;
         double mean = sum / n;
         return Math.sqrt(Math.max(0, sq / n - mean * mean)) > 32;
+    }
+
+    /** Returns {@code [l, t, r, b]} of red badge pixels in {@code bm}, or null if none. */
+    private static int[] findBadgeBounds(Bitmap bm) {
+        int w = bm.getWidth(), h = bm.getHeight();
+        int[] px = new int[w * h];
+        bm.getPixels(px, 0, w, 0, 0, w, h);
+        int bl = w, bt = h, br = -1, bb = -1;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int p = px[y * w + x];
+                if (Color.alpha(p) > 24 && badgeRed(p)) {
+                    if (x < bl) bl = x;
+                    if (x > br) br = x;
+                    if (y < bt) bt = y;
+                    if (y > bb) bb = y;
+                }
+            }
+        }
+        return br >= bl && bb >= bt ? new int[]{bl, bt, br, bb} : null;
     }
 
     private static final class SplitIcon {
@@ -645,18 +676,14 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
         int[] px = new int[w * h];
         bm.getPixels(px, 0, w, 0, 0, w, h);
         int[] badge = null;
-        for (int i = 0; i < px.length; i++) {
-            if (Color.alpha(px[i]) > 24 && badgeRed(px[i])) {
-                if (badge == null) badge = new int[px.length];
-                badge[i] = px[i];
-                px[i] = 0;
-            }
-        }
-        if (badge == null) return new SplitIcon(bm, null, 0f, 0f, 0f, 0f);
         int bl = w, bt = h, br = -1, bb = -1;
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                if (badge[y * w + x] != 0) {
+                int i = y * w + x;
+                if (Color.alpha(px[i]) > 24 && badgeRed(px[i])) {
+                    if (badge == null) badge = new int[px.length];
+                    badge[i] = px[i];
+                    px[i] = 0;
                     if (x < bl) bl = x;
                     if (x > br) br = x;
                     if (y < bt) bt = y;
@@ -664,11 +691,27 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
                 }
             }
         }
-        for (int y = bt; y <= bb; y++) {
-            for (int x = bl; x <= br; x++) {
+        if (badge == null || br < bl || bb < bt) {
+            return new SplitIcon(bm, null, 0f, 0f, 0f, 0f);
+        }
+
+        // Move white digits and anti-aliased edge/cutout ring pixels belonging to the badge.
+        int pad = Math.max(2, Math.min(4, Math.round(Math.min(w, h) * 0.04f)));
+        int el = Math.max(0, bl - pad);
+        int et = Math.max(0, bt - pad);
+        int er = Math.min(w - 1, br + pad);
+        int eb = Math.min(h - 1, bb + pad);
+        for (int y = et; y <= eb; y++) {
+            for (int x = el; x <= er; x++) {
                 int i = y * w + x;
-                if (px[i] != 0) {
-                    badge[i] = px[i];
+                int p = px[i];
+                if (p == 0) continue;
+                boolean insideStrict = x >= bl && x <= br && y >= bt && y <= bb;
+                boolean outerProtruding = (y < bt) || (x > br);
+                boolean pinkishOrSoft = Color.alpha(p) < 180
+                    || (Color.red(p) > 120 && Color.red(p) - Color.green(p) > 25);
+                if (insideStrict || outerProtruding || pinkishOrSoft) {
+                    badge[i] = p;
                     px[i] = 0;
                 }
             }
@@ -688,7 +731,7 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
         }
         Bitmap rawIcon = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
         Bitmap rawBadge = Bitmap.createBitmap(badge, w, h, Bitmap.Config.ARGB_8888);
-        if (ir < il || ib < it || br < bl || bb < bt) {
+        if (ir < il || ib < it) {
             return new SplitIcon(rawIcon, rawBadge, 1f, 1f, 0f, 0f);
         }
 
@@ -783,7 +826,10 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private void setIcon(int i, Bitmap bm, boolean on) {
-        boolean pic = picture(bm);
+        int[] bBounds = findBadgeBounds(bm);
+        boolean pic = bBounds != null
+            ? pictureExcluding(bm, bBounds[0] - 4, bBounds[1] - 4, bBounds[2] + 4, bBounds[3] + 4)
+            : picture(bm);
         SplitIcon parts = pic ? new SplitIcon(bm, null, 0f, 0f, 0f, 0f) : split(bm);
         Bitmap had = on ? onBmp.get(i) : offBmp.get(i);
         if (on) onBmp.set(i, parts.icon);
