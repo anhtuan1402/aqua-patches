@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.14.2",
+  "version": "1.14.3",
   "patches": [
     {
       "name": "Allow screenshots & bypass Profile Picture Guard",
@@ -19,17 +19,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -87,17 +89,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -257,17 +261,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -325,17 +331,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -427,17 +435,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -505,17 +515,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -607,17 +619,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -743,17 +757,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -777,17 +793,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -811,17 +829,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -1083,17 +1103,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -1287,17 +1309,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -1457,17 +1481,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }
@@ -1491,17 +1517,19 @@
           "targets": [
             {
               "version": "590.1.0.55.111",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+ (480dpi, arm64-v8a)"
             },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 30,
-              "description": null
+              "description": "Android 11+"
             }
           ]
         }

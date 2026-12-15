@@ -1,3 +1,9 @@
+## [1.14.3](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.2...v1.14.3) (2026-12-15)
+
+### 🐛 Bug Fixes
+
+* **Facebook:** pin Android 11+ versionCode 708024899 for 590.1.0.55.111 and clarify Superpack DEX error ([c79aecc](https://github.com/anhtuan1402/aqua-patches/commit/c79aeccc48efde0ab48f3b5a595850b645c67a3b))
+
 ## [1.14.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.1...v1.14.2) (2026-12-15)
 
 ### 🐛 Bug Fixes
