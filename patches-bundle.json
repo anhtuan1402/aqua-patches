@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-15T08:39:33",
-  "description": "## [1.14.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.1...v1.14.2) (2026-12-15)\n\n### 🐛 Bug Fixes\n\n* **Zalo:** render Liquid Glass backdrop via hardware RenderNode with ViewPager scroll offset ([559f9fc](https://github.com/anhtuan1402/aqua-patches/commit/559f9fce49e018a94aa8cdba945a77078975dd6d))",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.14.2/patches-1.14.2.mpp",
+  "created_at": "2026-12-15T09:07:21",
+  "description": "## [1.14.3](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.2...v1.14.3) (2026-12-15)\n\n### 🐛 Bug Fixes\n\n* **Facebook:** pin Android 11+ versionCode 708024899 for 590.1.0.55.111 and clarify Superpack DEX error ([c79aecc](https://github.com/anhtuan1402/aqua-patches/commit/c79aeccc48efde0ab48f3b5a595850b645c67a3b))",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.14.3/patches-1.14.3.mpp",
   "signature_download_url": "",
-  "version": "1.14.2"
+  "version": "1.14.3"
 }
