@@ -1,3 +1,9 @@
+## [1.14.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.13.2...v1.14.0) (2026-12-15)
+
+### ✨ New Features
+
+* add refractive Liquid Glass, live preview, Material 3 switches, Facebook app icon switcher, and 590.x support ([53cea47](https://github.com/anhtuan1402/aqua-patches/commit/53cea47029aed9090ab863eb22e9fbe6ae12ada2))
+
 ## [1.13.2](https://github.com/anhtuan1402/aqua-patches/compare/v1.13.1...v1.13.2) (2026-12-15)
 
 ### 🐛 Bug Fixes

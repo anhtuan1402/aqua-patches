@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.13.2",
+  "version": "1.14.0",
   "patches": [
     {
       "name": "Allow screenshots & bypass Profile Picture Guard",
@@ -12,11 +12,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -39,11 +46,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -66,11 +80,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -93,11 +114,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -120,11 +148,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -215,11 +250,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -242,11 +284,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -269,11 +318,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -296,11 +352,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -357,11 +420,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -428,11 +498,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -455,11 +532,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -516,11 +600,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -543,11 +634,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -604,11 +702,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -631,11 +736,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -658,11 +770,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -685,11 +804,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -712,11 +838,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -739,11 +872,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -902,11 +1042,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -929,11 +1076,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -956,11 +1110,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -1017,11 +1178,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -1112,11 +1280,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -1139,11 +1314,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
@@ -1268,11 +1450,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -1295,11 +1484,18 @@
           "packageName": "com.facebook.katana",
           "name": "Facebook",
           "description": null,
-          "apkFileType": "APKS",
+          "apkFileType": "APKM",
           "appIconColor": "#0866FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": null
+            },
             {
               "version": "590.0.0.3.111",
               "versionCodes": null,
@@ -1322,11 +1518,18 @@
           "packageName": "com.facebook.orca",
           "name": "Messenger",
           "description": null,
-          "apkFileType": "APK",
+          "apkFileType": "APKM",
           "appIconColor": "#0084FF",
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "590.0.0.61.199",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "589.0.0.118.98",
               "versionCodes": null,
