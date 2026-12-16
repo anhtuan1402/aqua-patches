@@ -255,6 +255,10 @@ public final class LocketSettingsPage {
                     LocketSettings.KEY_ZOOM_PICKER, true, entries,
                     v -> LocketCameraHud.refreshHud(activity));
                 addDivider(card, activity);
+                addToggle(card, activity, "Mở khóa Camera góc siêu rộng (0.5×)",
+                    "Bật ống kính Ultrawide 0.5× của Locket (khởi động lại app để áp dụng)",
+                    LocketSettings.KEY_ULTRAWIDE_CAMERA, true, entries, null);
+                addDivider(card, activity);
                 addToggle(card, activity, "Dùng phím Âm lượng để Zoom",
                     "Nhấn Tăng/Giảm âm lượng để phóng to/thu nhỏ",
                     LocketSettings.KEY_VOLUME_ZOOM, false, entries, null);

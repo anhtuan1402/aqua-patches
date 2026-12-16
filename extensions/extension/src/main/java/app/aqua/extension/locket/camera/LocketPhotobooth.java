@@ -94,6 +94,14 @@ public final class LocketPhotobooth {
     public static final FrameTheme[] FRAME_THEMES = {
         new FrameTheme("dark", "Đen Classic", 0xFF141416, 0xFF2E2E34, 0xFFE4E4E7, "LOCKET"),
         new FrameTheme("white", "Trắng Polaroid", 0xFFF7F7F5, 0xFFD4D4D8, 0xFF18181B, "LOCKET"),
+        new FrameTheme("haru_film", "Haru Film", 0xFF8ABAF5, 0xFFFFFFFF, 0xFFFFFFFF, "haru film"),
+        new FrameTheme("macos_y2k", "MacOS Y2K", 0xFFE6E9F0, 0xFF9198A5, 0xFF373C48, "MACOS AQUA"),
+        new FrameTheme("staff_id", "Thẻ Nhân Viên", 0xFFF8F8FC, 0xFF18264C, 0xFF18264C, "VIP STAFF PASS"),
+        new FrameTheme("fuji_cam", "Máy Ảnh Fuji", 0xFF111412, 0xFF6EEB96, 0xFFF0F5F0, "CLASSIC CHROME"),
+        new FrameTheme("cd_music", "Đĩa CD Nhạc", 0xFF16161E, 0xFFB8C8E8, 0xFFFFFFFF, "NOW PLAYING"),
+        new FrameTheme("instagram", "Khung Instagram", 0xFFFFFFFF, 0xFFE1306C, 0xFF18181B, "@LOCKET.DIARY"),
+        new FrameTheme("doodle", "Doodle Cute", 0xFFFFFAEC, 0xFFFF94B6, 0xFFE87098, "DAILY DOODLE"),
+        new FrameTheme("love_letter", "Thư Tình", 0xFFFCF6EC, 0xFFDA4252, 0xFF8A4448, "WITH LOVE"),
         new FrameTheme("life4cut", "Hàn Quốc 4Cut", 0xFF5E81E8, 0xFFFFFFFF, 0xFFFFFFFF, "LIFE4CUT"),
         new FrameTheme("coquette", "Nơ Coquette", 0xFFFFF0F6, 0xFFF28AB2, 0xFFB83B6B, "COQUETTE ♡"),
         new FrameTheme("butter", "Vàng Bơ", 0xFFFFF3B0, 0xFFE6B84C, 0xFF7C5329, "BUTTER DAY"),
@@ -327,36 +335,17 @@ public final class LocketPhotobooth {
             }
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 previewView.getWidth(), previewView.getHeight());
-            if (hostContainer != previewView) {
-                int[] hostLoc = new int[2];
-                int[] pvLoc = new int[2];
-                hostContainer.getLocationInWindow(hostLoc);
-                previewView.getLocationInWindow(pvLoc);
-                lp.gravity = Gravity.TOP | Gravity.START;
-                lp.leftMargin = pvLoc[0] - hostLoc[0];
-                lp.topMargin = pvLoc[1] - hostLoc[1];
-            }
+            lp.gravity = Gravity.TOP | Gravity.START;
             hostContainer.addView(s.overlay, lp);
-        } else if (hostContainer != previewView
-                && s.overlay.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) s.overlay.getLayoutParams();
+        }
+        if (hostContainer != previewView) {
             int[] hostLoc = new int[2];
             int[] pvLoc = new int[2];
             hostContainer.getLocationInWindow(hostLoc);
             previewView.getLocationInWindow(pvLoc);
-            int relLeft = pvLoc[0] - hostLoc[0];
-            int relTop = pvLoc[1] - hostLoc[1];
-            int pvW = previewView.getWidth();
-            int pvH = previewView.getHeight();
-            if (flp.width != pvW || flp.height != pvH
-                    || flp.leftMargin != relLeft || flp.topMargin != relTop) {
-                flp.gravity = Gravity.TOP | Gravity.START;
-                flp.width = pvW;
-                flp.height = pvH;
-                flp.leftMargin = relLeft;
-                flp.topMargin = relTop;
-                s.overlay.setLayoutParams(flp);
-            }
+            syncOverlayPositionFast(
+                pvLoc[0] - hostLoc[0], pvLoc[1] - hostLoc[1],
+                previewView.getWidth(), previewView.getHeight());
         }
         if (s.overlay.getVisibility() != View.VISIBLE) {
             s.overlay.setVisibility(View.VISIBLE);
@@ -364,6 +353,27 @@ public final class LocketPhotobooth {
         if (hostContainer.getChildAt(hostContainer.getChildCount() - 1) != s.overlay) {
             s.overlay.bringToFront();
         }
+    }
+
+    /**
+     * Zero-layout GPU RenderNode sync called on every OnPreDraw frame while scrolling.
+     */
+    static void syncOverlayPositionFast(int relLeft, int relTop, int pvW, int pvH) {
+        Session s = activeSession;
+        if (s == null || s.ended || s.overlay.getParent() == null) return;
+        if (s.overlay.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) s.overlay.getLayoutParams();
+            if (flp.width != pvW || flp.height != pvH || flp.leftMargin != 0 || flp.topMargin != 0) {
+                flp.gravity = Gravity.TOP | Gravity.START;
+                flp.width = pvW;
+                flp.height = pvH;
+                flp.leftMargin = 0;
+                flp.topMargin = 0;
+                s.overlay.setLayoutParams(flp);
+            }
+        }
+        if (s.overlay.getTranslationX() != relLeft) s.overlay.setTranslationX(relLeft);
+        if (s.overlay.getTranslationY() != relTop) s.overlay.setTranslationY(relTop);
     }
 
     public static void triggerShot(Activity activity) {
@@ -1052,18 +1062,22 @@ public final class LocketPhotobooth {
         boolean isFilm35 = "film35".equals(tid);
         boolean isNewspaper = "newspaper".equals(tid);
         boolean isReceipt = "receipt".equals(tid);
-        boolean isSpotify = "spotify".equals(tid);
+        boolean isSpotify = "spotify".equals(tid) || "cd_music".equals(tid);
         boolean isLocketUi = "locket_ui".equals(tid);
-        boolean isLife4Cut = "life4cut".equals(tid);
+        boolean isLife4Cut = "life4cut".equals(tid) || "haru_film".equals(tid);
+        boolean isMacOs = "macos_y2k".equals(tid);
+        boolean isStaffId = "staff_id".equals(tid);
+        boolean isInstagram = "instagram".equals(tid);
         boolean roundedCells = isLocketUi || isLife4Cut || "coquette".equals(tid)
-            || "butter".equals(tid) || "matcha".equals(tid) || isSpotify;
+            || "butter".equals(tid) || "matcha".equals(tid) || isSpotify
+            || isMacOs || isStaffId || "doodle".equals(tid) || "love_letter".equals(tid);
 
         int cellW = 540;
         int cellH = 540;
         int sidePad = isFilm35 ? 68 : (isReceipt ? 42 : 36);
-        int topPad = isNewspaper ? 116 : (isReceipt ? 92 : 38);
+        int topPad = (isNewspaper || isStaffId) ? 116 : ((isReceipt || isMacOs || isInstagram) ? 92 : 38);
         int gap = isLocketUi ? 24 : 20;
-        int footerH = isSpotify ? 156 : (isReceipt ? 132 : (isLife4Cut || isLocketUi ? 112 : 88));
+        int footerH = isSpotify ? 156 : (isReceipt ? 132 : (isLife4Cut || isLocketUi || isStaffId ? 112 : 88));
         int bottomPad = isReceipt ? 28 : 30;
 
         int outW = sidePad * 2 + cols * cellW + (cols - 1) * gap;
@@ -1160,6 +1174,84 @@ public final class LocketPhotobooth {
     ) {
         Paint deco = new Paint(Paint.ANTI_ALIAS_FLAG);
         String tid = theme.id;
+
+        if ("macos_y2k".equals(tid)) {
+            deco.setColor(0xFFD5DAE5);
+            canvas.drawRect(0, 0, w, 72, deco);
+            deco.setColor(0xFFA5AAB6);
+            canvas.drawRect(0, 70, w, 74, deco);
+            int[] dots = {0xFFFF5F56, 0xFFFFBD2E, 0xFF27C93F};
+            for (int i = 0; i < 3; i++) {
+                deco.setColor(dots[i]);
+                canvas.drawCircle(44f + i * 32f, 36f, 11f, deco);
+            }
+            Paint title = new Paint(Paint.ANTI_ALIAS_FLAG);
+            title.setColor(0xFF373C48);
+            title.setTextAlign(Paint.Align.CENTER);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTextSize(24f);
+            canvas.drawText("Locket_Photobooth.jpg", w / 2f, 45f, title);
+            return;
+        }
+
+        if ("staff_id".equals(tid)) {
+            deco.setColor(0xFF18264C);
+            canvas.drawRect(0, 0, w, 96, deco);
+            deco.setColor(0xFF0E162E);
+            canvas.drawRoundRect(new RectF(w / 2f - 56f, 16f, w / 2f + 56f, 34f), 9f, 9f, deco);
+            Paint hdr = new Paint(Paint.ANTI_ALIAS_FLAG);
+            hdr.setColor(0xFFFFFFFF);
+            hdr.setTextAlign(Paint.Align.CENTER);
+            hdr.setTypeface(Typeface.DEFAULT_BOLD);
+            hdr.setTextSize(28f);
+            canvas.drawText("VIP STAFF PASS • LOCKET", w / 2f, 76f, hdr);
+            return;
+        }
+
+        if ("instagram".equals(tid)) {
+            deco.setColor(0xFFE1306C);
+            canvas.drawCircle(54f, 46f, 20f, deco);
+            deco.setColor(0xFFFFD2E0);
+            canvas.drawCircle(54f, 46f, 16f, deco);
+            Paint u = new Paint(Paint.ANTI_ALIAS_FLAG);
+            u.setColor(0xFF18181B);
+            u.setTypeface(Typeface.DEFAULT_BOLD);
+            u.setTextSize(24f);
+            canvas.drawText("locket.diary", 88f, 54f, u);
+            deco.setColor(0xFFE4E4E7);
+            canvas.drawRect(0, 78, w, 80, deco);
+            return;
+        }
+
+        if ("love_letter".equals(tid)) {
+            int step = 44;
+            for (int i = 0, x = -20; x < w + 40; i++, x += step) {
+                deco.setColor(i % 2 == 0 ? 0xFFDA4252 : 0xFF3E6CB6);
+                canvas.drawRect(x, 0, x + 22, 16, deco);
+                canvas.drawRect(x, h - 16, x + 22, h, deco);
+            }
+            return;
+        }
+
+        if ("haru_film".equals(tid)) {
+            drawFourPointStar(canvas, 44f, 24f, 11f, 0xFFFFFFFF);
+            drawFourPointStar(canvas, w - 44f, 24f, 11f, 0xFFFFFFFF);
+            drawFourPointStar(canvas, 56f, h - 54f, 14f, 0xFFFFFFFF);
+            drawFourPointStar(canvas, w - 56f, h - 54f, 14f, 0xFFFFFFFF);
+            return;
+        }
+
+        if ("doodle".equals(tid)) {
+            deco.setStyle(Paint.Style.STROKE);
+            deco.setStrokeWidth(5f);
+            deco.setColor(0xFFFF94B6);
+            canvas.drawRoundRect(new RectF(14, 14, w - 14, h - 14), 26, 26, deco);
+            drawDaisy(canvas, 42f, 22f, 11f);
+            drawDaisy(canvas, w - 42f, 22f, 11f);
+            drawFourPointStar(canvas, 48f, h - 54f, 13f, 0xFFFFD646);
+            drawFourPointStar(canvas, w - 48f, h - 54f, 13f, 0xFF9EE0B0);
+            return;
+        }
 
         if ("gingham".equals(tid)) {
             int tile = 34;

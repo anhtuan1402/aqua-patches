@@ -61,6 +61,7 @@ public final class LocketOverlayFrames {
     public static final String ASSET_DIR = "aqua_frames";
     private static final String CUSTOM_FILE_NAME = "aqua_custom_frame.webp";
 
+    public static final String CAT_IOS = "ios";
     public static final String CAT_IDOL = "idol";
     public static final String CAT_CUTE = "cute";
     public static final String CAT_TREND = "trend";
@@ -72,7 +73,7 @@ public final class LocketOverlayFrames {
     private static String cachedFullId;
     private static Bitmap cachedFullBitmap;
 
-    private static final LruCache<String, Bitmap> THUMB_CACHE = new LruCache<>(24);
+    private static final LruCache<String, Bitmap> THUMB_CACHE = new LruCache<>(36);
 
     public static final class FrameItem {
         public final String id;
@@ -91,6 +92,19 @@ public final class LocketOverlayFrames {
     }
 
     public static final FrameItem[] BUILTIN_FRAMES = {
+        // iOS Locket & Dazz Viral Frames
+        new FrameItem("ios_camera", "iOS Camera Pro", CAT_IOS, "ios_camera.webp", 0xFF141418),
+        new FrameItem("macos_y2k", "MacOS Y2K", CAT_IOS, "macos_y2k.webp", 0xFF232630),
+        new FrameItem("fuji_cam_ui", "Máy Ảnh Fuji", CAT_IOS, "fuji_cam_ui.webp", 0xFF141B16),
+        new FrameItem("haru_film", "Haru Film Xanh", CAT_IOS, "haru_film.webp", 0xFF1A283A),
+        new FrameItem("staff_id", "Thẻ Nhân Viên", CAT_IOS, "staff_id.webp", 0xFF1A2236),
+        new FrameItem("love_receipt", "Hóa Đơn Tình Yêu", CAT_IOS, "love_receipt.webp", 0xFF282622),
+        new FrameItem("cd_player", "Đĩa CD Nhạc", CAT_IOS, "cd_player.webp", 0xFF181822),
+        new FrameItem("ig_post", "Khung Instagram", CAT_IOS, "ig_post.webp", 0xFF2A2428),
+        new FrameItem("doodle_cute", "Doodle Cute", CAT_IOS, "doodle_cute.webp", 0xFF2E281E),
+        new FrameItem("love_letter", "Thư Tình", CAT_IOS, "love_letter.webp", 0xFF2C2022),
+        new FrameItem("vhs_tape", "Băng VHS 1998", CAT_IOS, "vhs_tape.webp", 0xFF18141E),
+        new FrameItem("ghibli_sky", "Mây Trời Ghibli", CAT_IOS, "ghibli_sky.webp", 0xFF182A38),
         // Idol & Photoism
         new FrameItem("idol_heart", "Idol Ghép Tim", CAT_IDOL, "idol_heart.webp", 0xFF281822),
         new FrameItem("idol_peace", "Idol Pose V", CAT_IDOL, "idol_peace.webp", 0xFF162436),

@@ -31,16 +31,32 @@ private object LocketCropResultFingerprint : Fingerprint(
 )
 
 private val OVERLAY_FRAME_FILES = listOf(
+    // iOS & Viral Trend Frames
+    "ios_camera.webp",
+    "macos_y2k.webp",
+    "fuji_cam_ui.webp",
+    "staff_id.webp",
+    "love_receipt.webp",
+    "cd_player.webp",
+    "ig_post.webp",
+    "doodle_cute.webp",
+    "haru_film.webp",
+    "love_letter.webp",
+    "vhs_tape.webp",
+    "ghibli_sky.webp",
+    // Idol & Photoism
     "idol_heart.webp",
     "idol_peace.webp",
     "idol_photocard.webp",
     "idol_concert.webp",
     "idol_fansign.webp",
     "couple_polaroid.webp",
+    // Mascots & Cute
     "capybara_chill.webp",
     "bunny_kuromi.webp",
     "cloud_puppy.webp",
     "cat_plushie.webp",
+    // Aesthetic & Magazine
     "vogue_mag.webp",
     "camcorder_rec.webp",
     "coquette_bow.webp",

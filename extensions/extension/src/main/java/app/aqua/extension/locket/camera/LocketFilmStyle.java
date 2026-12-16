@@ -82,6 +82,21 @@ public final class LocketFilmStyle {
 
     private static final Preset[] PRESETS = {
         new Preset(ORIGINAL_ID, "Original", 1.0, 1.0, 0, 0, 0, 0, 0, 0),
+        // Viral iOS Locket / Dazz Cam / 13-Camera presets
+        new Preset("cpm35", "CPM35", 1.06, 0.94, 4, 0.42, 0.16, 11, 0.18, 0),
+        new Preset("cybershot", "Cybershot", 1.18, 1.10, 6, -0.14, 0.04, 5, 0.08, 0),
+        new Preset("digicam", "Digicam IXUS", 1.14, 1.08, 7, 0.18, 0.06, 6, 0.10, 0),
+        new Preset("grd", "GRD Street", 0.88, 1.26, -3, -0.04, 0.04, 13, 0.24, 0),
+        new Preset("classic_u", "Classic U", 1.04, 0.96, 3, 0.34, 0.14, 10, 0.16, 0),
+        new Preset("inst_c", "Inst C", 0.88, 0.92, 14, 0.12, 0.24, 5, 0.08, 0),
+        new Preset("film_135sr", "135 SR", 0.90, 1.06, 0, 0.24, 0.12, 12, 0.20, 0),
+        new Preset("fqs_r", "FQS R", 0.96, 1.04, 4, -0.12, 0.16, 11, 0.18, 0),
+        new Preset("nt16", "NT16 Cinema", 1.10, 1.18, -2, 0.22, 0.08, 14, 0.24, 0),
+        new Preset("meitu_pink", "Hồng Phấn", 1.05, 0.92, 11, 0.26, 0.14, 2, 0.05, 0),
+        new Preset("soda_kr", "Soda Hàn Quốc", 0.98, 0.95, 10, -0.06, 0.10, 2, 0.04, 0),
+        new Preset("paris_dream", "Paris Mộng Mơ", 0.96, 0.90, 12, 0.20, 0.18, 3, 0.08, 0),
+        new Preset("tokyo_bw", "Tokyo B&W", 0.0, 1.22, 4, 0.0, 0.12, 11, 0.20, 0),
+        new Preset("cyberpunk", "Cyberpunk", 1.32, 1.20, 0, -0.38, 0.02, 7, 0.22, 0),
         // Requested & curated presets
         new Preset("kodak_gold", "Kodak Gold 200", 1.08, 0.96, 2, 0.48, 0.12, 9, 0.16, 0),
         new Preset("fuji_classic", "Fuji Classic", 0.84, 1.14, 0, -0.06, 0.08, 7, 0.18, 0),
@@ -104,6 +119,102 @@ public final class LocketFilmStyle {
 
     static {
         presetFor(ORIGINAL_ID).category = "All";
+
+        Preset cpm35 = presetFor("cpm35");
+        cpm35.colorMode = 5;
+        cpm35.category = "Dazz iOS";
+        cpm35.halation = 0.26;
+        cpm35.bloom = 0.14;
+        cpm35.exposureEv = 0.10;
+
+        Preset cybershot = presetFor("cybershot");
+        cybershot.colorMode = 2;
+        cybershot.category = "Dazz iOS";
+        cybershot.exposureEv = 0.14;
+        cybershot.sharpRadius = 1.0;
+        cybershot.sharpAmount = 0.50;
+        cybershot.ca = 0.0018;
+        cybershot.previewChromaticAberration = true;
+
+        Preset digicam = presetFor("digicam");
+        digicam.colorMode = 7;
+        digicam.category = "Dazz iOS";
+        digicam.bloom = 0.22;
+        digicam.bloomThreshold = 0.74;
+        digicam.exposureEv = 0.12;
+        digicam.sharpRadius = 1.0;
+        digicam.sharpAmount = 0.38;
+
+        Preset grd = presetFor("grd");
+        grd.colorMode = 4;
+        grd.category = "Dazz iOS";
+        grd.sharpRadius = 1.0;
+        grd.sharpAmount = 0.55;
+        grd.darkGrain = 0.025;
+
+        Preset classicU = presetFor("classic_u");
+        classicU.colorMode = 5;
+        classicU.category = "Dazz iOS";
+        classicU.halation = 0.22;
+        classicU.exposureEv = 0.06;
+
+        Preset instC = presetFor("inst_c");
+        instC.colorMode = 12;
+        instC.category = "Instant";
+        instC.exposureEv = 0.18;
+        instC.cornerBlur = 0.22;
+
+        Preset f135sr = presetFor("film_135sr");
+        f135sr.colorMode = 4;
+        f135sr.category = "Dazz iOS";
+        f135sr.halation = 0.16;
+
+        Preset fqsR = presetFor("fqs_r");
+        fqsR.colorMode = 6;
+        fqsR.category = "Dazz iOS";
+        fqsR.halation = 0.18;
+        fqsR.exposureEv = 0.08;
+
+        Preset nt16 = presetFor("nt16");
+        nt16.colorMode = 11;
+        nt16.category = "Dazz iOS";
+        nt16.halation = 0.34;
+        nt16.grainSize = 1.3;
+
+        Preset meitu = presetFor("meitu_pink");
+        meitu.colorMode = 7;
+        meitu.category = "Beauty iOS";
+        meitu.bloom = 0.30;
+        meitu.bloomThreshold = 0.68;
+        meitu.exposureEv = 0.15;
+
+        Preset soda = presetFor("soda_kr");
+        soda.colorMode = 12;
+        soda.category = "Beauty iOS";
+        soda.bloom = 0.24;
+        soda.bloomThreshold = 0.72;
+        soda.exposureEv = 0.14;
+
+        Preset paris = presetFor("paris_dream");
+        paris.colorMode = 11;
+        paris.category = "Beauty iOS";
+        paris.bloom = 0.34;
+        paris.bloomThreshold = 0.66;
+        paris.centerBlur = 0.08;
+        paris.exposureEv = 0.16;
+
+        Preset tokyoBw = presetFor("tokyo_bw");
+        tokyoBw.colorMode = 3;
+        tokyoBw.category = "Film";
+        tokyoBw.exposureEv = 0.08;
+
+        Preset cyber = presetFor("cyberpunk");
+        cyber.colorMode = 2;
+        cyber.category = "Special";
+        cyber.bloom = 0.32;
+        cyber.bloomThreshold = 0.64;
+        cyber.ca = 0.0032;
+        cyber.previewChromaticAberration = true;
 
         Preset kodak = presetFor("kodak_gold");
         kodak.colorMode = 5;

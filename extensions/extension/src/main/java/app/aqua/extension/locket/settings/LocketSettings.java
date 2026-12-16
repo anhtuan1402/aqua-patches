@@ -201,7 +201,7 @@ public final class LocketSettings {
     }
 
     public static boolean isUltrawideEnabled() {
-        return cameraPatchRegistered() && getBool(KEY_ULTRAWIDE_CAMERA, false);
+        return cameraPatchRegistered() && getBool(KEY_ULTRAWIDE_CAMERA, true);
     }
 
     public static boolean isBrightnessBoostEnabled() {
