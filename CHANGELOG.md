@@ -1,3 +1,9 @@
+## [1.16.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.15.0...v1.16.0) (2026-12-16)
+
+### ✨ New Features
+
+* **Locket:** add WebP idol & live camera frames, 20 photobooth themes, fix zoom & aspect ([574ed12](https://github.com/anhtuan1402/aqua-patches/commit/574ed125da6dbfa5052466b888f8ce6f9f801fa2))
+
 ## [1.15.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.3...v1.15.0) (2026-12-16)
 
 ### ✨ New Features
