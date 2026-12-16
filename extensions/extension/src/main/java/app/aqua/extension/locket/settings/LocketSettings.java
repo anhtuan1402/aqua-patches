@@ -42,6 +42,7 @@ public final class LocketSettings {
     public static final String KEY_ZOOM_PICKER = "zoom_picker";
     public static final String KEY_VOLUME_ZOOM = "volume_zoom";
     public static final String KEY_FILM_STYLE_ID = "film_style_id";
+    public static final String KEY_CAMERA_FRAME_ID = "camera_frame_id";
     public static final String KEY_PHOTOBOOTH_COUNT = "photobooth_count"; // 0=off, 2, 3, 4, 6
     public static final String KEY_PHOTOBOOTH_LAYOUT = "photobooth_layout"; // 0=auto, 1=strip, 2=grid
     public static final String KEY_PHOTOBOOTH_FRAME_COLOR = "photobooth_frame_color"; // dark, white, gold, pastel
@@ -234,6 +235,15 @@ public final class LocketSettings {
 
     public static void setFilmStyleId(String id) {
         setString(KEY_FILM_STYLE_ID, id == null ? "none" : id);
+    }
+
+    public static String getCameraFrameId() {
+        if (!cameraPatchRegistered()) return "none";
+        return getString(KEY_CAMERA_FRAME_ID, "none");
+    }
+
+    public static void setCameraFrameId(String id) {
+        setString(KEY_CAMERA_FRAME_ID, id == null ? "none" : id);
     }
 
     public static int getPhotoboothCount() {

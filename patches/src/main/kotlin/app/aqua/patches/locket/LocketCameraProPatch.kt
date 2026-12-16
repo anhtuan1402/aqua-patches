@@ -9,6 +9,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.util.matchSingle
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.Opcode
@@ -27,6 +28,27 @@ private object LocketCropResultFingerprint : Fingerprint(
     name = "v",
     parameters = listOf("Landroid/net/Uri;", "Ljava/lang/Exception;", "I"),
     returnType = "V",
+)
+
+private val OVERLAY_FRAME_FILES = listOf(
+    "idol_heart.webp",
+    "idol_peace.webp",
+    "idol_photocard.webp",
+    "idol_concert.webp",
+    "idol_fansign.webp",
+    "couple_polaroid.webp",
+    "capybara_chill.webp",
+    "bunny_kuromi.webp",
+    "cloud_puppy.webp",
+    "cat_plushie.webp",
+    "vogue_mag.webp",
+    "camcorder_rec.webp",
+    "coquette_bow.webp",
+    "y2k_wings.webp",
+    "manga_panel.webp",
+    "cherry_picnic.webp",
+    "matcha_cafe.webp",
+    "sparkle_gold.webp",
 )
 
 private val RECORDING_DURATION_REFERENCE = ImmutableMethodReference(
@@ -235,6 +257,7 @@ val locketCameraProPatch = patch(
         // 4.5. Register CameraX zoom controller (Lzz1) for quick 0.5x/1x/2x/3x/5x lens picker
         run {
             val registerCall = "$LOCKET_CAMERA_HUD->registerZoomController(Ljava/lang/Object;)V"
+            val onZoomSetCall = "$LOCKET_CAMERA_HUD->onZoomRatioSet(Ljava/lang/Object;F)V"
             val initMethod = LocketZoomControllerInitFingerprint.matchSingle().method
             if (initMethod.instructions.none {
                     (it as? ReferenceInstruction)?.reference?.toString() == registerCall
@@ -253,10 +276,10 @@ val locketCameraProPatch = patch(
 
             val setZoomMethod = LocketCameraSetZoomRatioFingerprint.matchSingle().method
             if (setZoomMethod.instructions.none {
-                    (it as? ReferenceInstruction)?.reference?.toString() == registerCall
+                    (it as? ReferenceInstruction)?.reference?.toString() == onZoomSetCall
                 }
             ) {
-                setZoomMethod.addInstruction(0, "invoke-static/range {p0 .. p0}, $registerCall")
+                setZoomMethod.addInstruction(0, "invoke-static/range {p0 .. p1}, $onZoomSetCall")
             }
         }
 
@@ -310,6 +333,20 @@ val locketCameraProPatch = patch(
                             move-result v$audioReg
                         """.trimIndent(),
                     )
+                }
+            }
+        }
+
+        // 7. Bundle lightweight WebP live camera frame overlays into APK assets/aqua_frames/
+        val classLoader = LocketCropResultFingerprint::class.java.classLoader
+        for (fileName in OVERLAY_FRAME_FILES) {
+            val stream = classLoader?.getResourceAsStream("locket/frames/$fileName")
+                ?: throw PatchException("Missing bundled WebP frame resource: locket/frames/$fileName")
+            val dest = resourceFile("assets/aqua_frames/$fileName", copy = false)
+            dest.parentFile?.mkdirs()
+            stream.use { input ->
+                dest.outputStream().use { output ->
+                    input.copyTo(output)
                 }
             }
         }

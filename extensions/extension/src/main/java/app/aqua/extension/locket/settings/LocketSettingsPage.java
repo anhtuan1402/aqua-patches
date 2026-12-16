@@ -30,6 +30,8 @@ import java.util.List;
 import app.aqua.extension.glass.MaterialSwitch;
 import app.aqua.extension.locket.camera.LocketCameraHud;
 import app.aqua.extension.locket.camera.LocketFilmStyle;
+import app.aqua.extension.locket.camera.LocketOverlayFrames;
+import app.aqua.extension.locket.camera.LocketPhotobooth;
 import app.aqua.extension.locket.shared.LocketMenuEntry;
 
 /**
@@ -181,22 +183,16 @@ public final class LocketSettingsPage {
                             LocketSettings.setInt(LocketSettings.KEY_PHOTOBOOTH_LAYOUT, next);
                         }, entries);
                     addDivider(card, activity);
-                    addCycleRow(card, activity, "Màu khung Photobooth",
-                        "Màu nền viền ảnh ghép",
+                    addCycleRow(card, activity, "Khung Photobooth",
+                        "Chọn mẫu khung trending cho ảnh ghép",
+                        () -> LocketPhotobooth.themeFor(LocketSettings.getPhotoboothFrameColor()).label,
                         () -> {
-                            String fc = LocketSettings.getPhotoboothFrameColor();
-                            if ("white".equals(fc)) return "Trắng";
-                            if ("gold".equals(fc)) return "Vàng Gold";
-                            if ("pastel".equals(fc)) return "Pastel";
-                            return "Đen (Dark)";
-                        },
-                        () -> {
-                            String[] cols = {"dark", "white", "gold", "pastel"};
+                            LocketPhotobooth.FrameTheme[] themes = LocketPhotobooth.FRAME_THEMES;
                             String cur = LocketSettings.getPhotoboothFrameColor();
-                            String next = cols[0];
-                            for (int i = 0; i < cols.length; i++) {
-                                if (cols[i].equals(cur)) {
-                                    next = cols[(i + 1) % cols.length];
+                            String next = themes[0].id;
+                            for (int i = 0; i < themes.length; i++) {
+                                if (themes[i].id.equals(cur)) {
+                                    next = themes[(i + 1) % themes.length].id;
                                     break;
                                 }
                             }
@@ -210,6 +206,14 @@ public final class LocketSettingsPage {
                         () -> LocketFilmStyle.labelFor(LocketSettings.getFilmStyleId()),
                         () -> {
                             LocketFilmStyle.cyclePreset();
+                            LocketCameraHud.refreshHud(activity);
+                        }, entries);
+                    addDivider(card, activity);
+                    addCycleRow(card, activity, "Khung chụp ảnh Live (Idol / WebP)",
+                        "Khung chụp cùng Idol, Capybara, Tạp chí, REC... hiển thị trực tiếp",
+                        () -> LocketOverlayFrames.labelFor(LocketSettings.getCameraFrameId()),
+                        () -> {
+                            LocketOverlayFrames.cycleFrame(activity);
                             LocketCameraHud.refreshHud(activity);
                         }, entries);
                 }

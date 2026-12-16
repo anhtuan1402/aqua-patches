@@ -244,11 +244,23 @@ public final class LocketFilmStyle {
         LocketSettings.setFilmStyleId(PRESETS[next].id);
     }
 
-    public static Bitmap applyCurrent(Bitmap bitmap) {
+    public static Bitmap applyFilterOnly(Bitmap bitmap) {
         if (!LocketSettings.cameraPatchRegistered()) {
             return bitmap;
         }
         return apply(bitmap, LocketSettings.getFilmStyleId());
+    }
+
+    public static Bitmap applyCurrent(Bitmap bitmap) {
+        if (!LocketSettings.cameraPatchRegistered()) {
+            return bitmap;
+        }
+        Bitmap graded = apply(bitmap, LocketSettings.getFilmStyleId());
+        String frameId = LocketSettings.getCameraFrameId();
+        if (LocketOverlayFrames.isActive(frameId) && !LocketPhotobooth.isSessionActive()) {
+            return LocketOverlayFrames.compositeOnBitmap(LocketSettings.getAppContext(), graded, frameId);
+        }
+        return graded;
     }
 
     public static Bitmap apply(Bitmap bitmap, String presetId) {

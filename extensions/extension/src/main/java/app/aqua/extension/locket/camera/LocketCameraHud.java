@@ -3,8 +3,10 @@ package app.aqua.extension.locket.camera;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -16,11 +18,13 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,7 +32,14 @@ import android.widget.Toast;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import app.aqua.extension.locket.settings.LocketSettings;
 import app.aqua.extension.locket.settings.LocketSettingsPage;
@@ -38,8 +49,8 @@ import app.aqua.extension.locket.settings.LocketSettingsPage;
  * - Mounted on android.R.id.content aligned to PreviewView's live window bounds so
  *   Locket's Compose UI layers never cover or wipe out custom HUD controls.
  * - Top-center Timer pill (Off / 3s / 5s / 10s)
- * - Top-right Lens / Zoom switcher (0.5x / 1x / 2x / 3x / 5x)
- * - Bottom-right collapsed floating button (never overlaps Photo/Video toggle)
+ * - Top-right circular Lens / Zoom tap-to-cycle button (0.5x / 1x / 2x / 3x / 5x)
+ * - Bottom-right compact floating filter button (matches Photo/Video toggle)
  * - Expandable inline retro camera-icon carousel (✕ | [cameras...] | 🎞)
  * - Dark Bottom Sheet drawer ("Kho Filter & Photobooth") with visual frame thumbnails
  */
@@ -53,16 +64,41 @@ public final class LocketCameraHud {
     private static final Object COUNTDOWN_TAG = new Object();
     private static final Object GRID_TAG = new Object();
     private static final Object TINT_TAG = new Object();
+    private static final Object FRAME_OVERLAY_TAG = new Object();
     private static final int OBSERVER_TAG_KEY = 0x51A07E01;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final float[] ZOOM_STOPS = { 0.5f, 1.0f, 2.0f, 3.0f, 5.0f };
+    private static final int MAX_TRACKED_ZOOM = 16;
+    private static final Pattern ZOOM_RANGE_PATTERN =
+        Pattern.compile("\\[\\s*([0-9]+(?:\\.[0-9]+)?)\\s*,\\s*([0-9]+(?:\\.[0-9]+)?)\\s*]");
+    private static final Map<Class<?>, Method> ZOOM_SETTERS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Boolean> APPLYING_ZOOM = new ThreadLocal<>();
+    private static final List<ZoomEntry> TRACKED_ZOOM = new ArrayList<>();
+
+    private static final class ZoomEntry {
+        final WeakReference<Object> ref;
+        volatile float minZoom = Float.NaN;
+        volatile float maxZoom = Float.NaN;
+
+        ZoomEntry(Object controller) {
+            this.ref = new WeakReference<>(controller);
+        }
+
+        Object get() {
+            return ref.get();
+        }
+    }
+
     private static WeakReference<Activity> installedActivity = new WeakReference<>(null);
-    private static WeakReference<Object> zoomControllerRef = new WeakReference<>(null);
+    private static volatile ZoomEntry activeZoomEntry;
+    private static volatile ZoomEntry lastZoomEntry;
     private static boolean carouselExpanded;
     private static boolean refreshScheduled;
     private static float activeZoomRatio = 1.0f;
     private static String lastTimerState;
     private static String lastZoomState;
     private static String lastHudState;
+    private static String lastFrameOverlayState;
 
     // Retro camera body colors for the inline carousel icons
     private static final int[] CAMERA_BODY_COLORS = {
@@ -110,8 +146,55 @@ public final class LocketCameraHud {
     }
 
     public static void registerZoomController(Object controller) {
-        if (controller != null) {
-            zoomControllerRef = new WeakReference<>(controller);
+        rememberZoomController(controller, false);
+    }
+
+    public static void onZoomRatioSet(Object controller, float ratio) {
+        if (controller == null || Boolean.TRUE.equals(APPLYING_ZOOM.get())) {
+            return;
+        }
+        rememberZoomController(controller, true);
+        if (!Float.isNaN(ratio) && !Float.isInfinite(ratio) && ratio >= 0.3f && ratio <= 100f) {
+            if (Math.abs(activeZoomRatio - ratio) >= 0.04f) {
+                activeZoomRatio = ratio;
+                lastZoomState = null;
+                Activity act = installedActivity.get();
+                if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+                    MAIN.post(() -> refreshHud(act));
+                }
+            }
+        }
+    }
+
+    private static void rememberZoomController(Object controller, boolean markActive) {
+        if (controller == null) return;
+        ZoomEntry entry = null;
+        synchronized (TRACKED_ZOOM) {
+            for (int i = TRACKED_ZOOM.size() - 1; i >= 0; i--) {
+                ZoomEntry existing = TRACKED_ZOOM.get(i);
+                Object inst = existing.get();
+                if (inst == null) {
+                    TRACKED_ZOOM.remove(i);
+                    if (activeZoomEntry == existing) activeZoomEntry = null;
+                    if (lastZoomEntry == existing) lastZoomEntry = null;
+                    continue;
+                }
+                if (inst == controller) {
+                    entry = existing;
+                    break;
+                }
+            }
+            if (entry == null) {
+                if (TRACKED_ZOOM.size() >= MAX_TRACKED_ZOOM) {
+                    TRACKED_ZOOM.remove(0);
+                }
+                entry = new ZoomEntry(controller);
+                TRACKED_ZOOM.add(entry);
+            }
+        }
+        lastZoomEntry = entry;
+        if (markActive) {
+            activeZoomEntry = entry;
         }
     }
 
@@ -190,6 +273,7 @@ public final class LocketCameraHud {
 
             LocketPreviewWarp.applyLiveEffect(preview);
             ensureSurfaceTintFallback(hudRoot, preview);
+            ensureLiveFrameOverlay(activity, hudRoot, pbActive);
             ensureGridOverlay(hudRoot);
             ensureTimerPill(activity, hudRoot, pbActive);
             ensureZoomPill(activity, hudRoot, pbActive, pbDeveloping, pvW);
@@ -230,6 +314,7 @@ public final class LocketCameraHud {
         lastTimerState = null;
         lastZoomState = null;
         lastHudState = null;
+        lastFrameOverlayState = null;
         return hudRoot;
     }
 
@@ -309,6 +394,64 @@ public final class LocketCameraHud {
         existing.setVisibility(View.VISIBLE);
     }
 
+    /**
+     * Live transparent WebP frame overlay (Idol cutouts, mascots, magazine, REC, etc.)
+     * drawn directly on top of the camera viewfinder and composited onto every captured photo.
+     */
+    private static void ensureLiveFrameOverlay(Activity activity, FrameLayout hudRoot, boolean pbActive) {
+        View existing = findByTag(hudRoot, FRAME_OVERLAY_TAG);
+        String frameId = LocketSettings.getCameraFrameId();
+        boolean show = !pbActive
+            && LocketSettings.cameraPatchRegistered()
+            && LocketOverlayFrames.isActive(frameId);
+        if (!show) {
+            if (existing != null) existing.setVisibility(View.GONE);
+            lastFrameOverlayState = null;
+            return;
+        }
+        String customMod = LocketOverlayFrames.CUSTOM_ID.equals(frameId)
+            ? String.valueOf(LocketOverlayFrames.getCustomFrameFile(activity) != null
+                ? LocketOverlayFrames.getCustomFrameFile(activity).lastModified() : 0L)
+            : "";
+        String state = frameId + ":" + customMod;
+        ImageView iv;
+        if (existing instanceof ImageView) {
+            iv = (ImageView) existing;
+            if (state.equals(lastFrameOverlayState) && iv.getVisibility() == View.VISIBLE) {
+                return;
+            }
+        } else {
+            if (existing != null) hudRoot.removeView(existing);
+            iv = new ImageView(activity);
+            iv.setTag(FRAME_OVERLAY_TAG);
+            iv.setClickable(false);
+            iv.setFocusable(false);
+            iv.setScaleType(ImageView.ScaleType.FIT_XY);
+            iv.setClipToOutline(true);
+            iv.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    float rad = Math.min(view.getWidth(), view.getHeight()) * 0.135f;
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), rad);
+                }
+            });
+            int insertIdx = findByTag(hudRoot, TINT_TAG) != null ? 1 : 0;
+            hudRoot.addView(iv, Math.min(insertIdx, hudRoot.getChildCount()),
+                new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        Bitmap bmp = LocketOverlayFrames.loadFullBitmap(activity, frameId);
+        if (bmp != null && !bmp.isRecycled()) {
+            iv.setImageBitmap(bmp);
+            iv.setVisibility(View.VISIBLE);
+            lastFrameOverlayState = state;
+        } else {
+            iv.setVisibility(View.GONE);
+            lastFrameOverlayState = null;
+        }
+    }
+
     private static void ensureGridOverlay(ViewGroup container) {
         View existing = findByTag(container, GRID_TAG);
         boolean show = LocketSettings.isGridOverlayEnabled();
@@ -377,7 +520,9 @@ public final class LocketCameraHud {
     }
 
     /**
-     * Top-right Lens / Zoom switcher (0.5x / 1x / 2x / 3x / 5x) occupying the top-right corner.
+     * Top-right circular Lens / Zoom button matching Flash button size on the top-left.
+     * Single tap cycles through supported zoom stops (0.5x / 1x / 2x / 3x / 5x);
+     * long-press resets directly to 1x.
      */
     private static void ensureZoomPill(
         Activity activity,
@@ -393,110 +538,172 @@ public final class LocketCameraHud {
             return;
         }
 
-        boolean compact = pbActive || previewWidth < dp(activity, 345);
-        String state = pbActive + ":" + compact + ":" + Math.round(activeZoomRatio * 10f);
+        int roundedTenth = Math.round(activeZoomRatio * 10f);
+        String state = "circle:" + roundedTenth;
         if (existing != null && state.equals(lastZoomState)) {
             return;
         }
         lastZoomState = state;
         if (existing != null) container.removeView(existing);
 
-        if (pbActive) {
-            final float[] cycle = { 0.5f, 1.0f, 2.0f, 3.0f, 5.0f };
-            TextView pill = new TextView(activity);
-            pill.setTag(ZOOM_TAG);
-            pill.setText(formatZoomLabel(activeZoomRatio, true));
-            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            pill.setTypeface(Typeface.DEFAULT_BOLD);
-            pill.setTextColor(Math.abs(activeZoomRatio - 1.0f) > 0.05f ? 0xFF111113 : 0xFFF5F5F7);
-            pill.setPadding(dp(activity, 10), dp(activity, 5), dp(activity, 10), dp(activity, 5));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Math.abs(activeZoomRatio - 1.0f) > 0.05f ? 0xEEFFB000 : 0x77141417);
-            bg.setCornerRadius(dp(activity, 999));
-            if (Math.abs(activeZoomRatio - 1.0f) <= 0.05f) bg.setStroke(1, 0x33FFFFFF);
-            pill.setBackground(bg);
-            pill.setOnClickListener(v -> {
-                int idx = 1;
-                for (int i = 0; i < cycle.length; i++) {
-                    if (Math.abs(activeZoomRatio - cycle[i]) < 0.05f) {
-                        idx = (i + 1) % cycle.length;
-                        break;
-                    }
-                }
-                applyZoomRatio(activity, cycle[idx]);
-            });
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.gravity = Gravity.TOP | Gravity.END;
-            lp.topMargin = dp(activity, 12);
-            lp.rightMargin = dp(activity, 12);
-            container.addView(pill, lp);
-            return;
-        }
+        boolean zoomed = Math.abs(activeZoomRatio - 1.0f) > 0.05f;
 
-        final float[] ratios = compact
-            ? new float[]{ 0.5f, 1.0f, 2.0f, 5.0f }
-            : new float[]{ 0.5f, 1.0f, 2.0f, 3.0f, 5.0f };
+        TextView btn = new TextView(activity);
+        btn.setTag(ZOOM_TAG);
+        btn.setText(formatZoomLabel(activeZoomRatio));
+        btn.setGravity(Gravity.CENTER);
+        btn.setSingleLine(true);
+        btn.setIncludeFontPadding(false);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setTextColor(zoomed ? 0xFF111113 : 0xFFF5F5F7);
 
-        LinearLayout bar = new LinearLayout(activity);
-        bar.setTag(ZOOM_TAG);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(activity, 3), dp(activity, 3), dp(activity, 3), dp(activity, 3));
-        GradientDrawable barBg = new GradientDrawable();
-        barBg.setColor(0x77141417);
-        barBg.setCornerRadius(dp(activity, 999));
-        barBg.setStroke(1, 0x33FFFFFF);
-        bar.setBackground(barBg);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(zoomed ? 0xEEFFB000 : 0x88141417);
+        bg.setStroke(dp(activity, 1), zoomed ? 0xFFFFFFFF : 0x44FFFFFF);
+        btn.setBackground(bg);
 
-        int chipSize = dp(activity, 22);
-        for (int i = 0; i < ratios.length; i++) {
-            float ratio = ratios[i];
-            boolean selected = Math.abs(activeZoomRatio - ratio) < 0.05f;
-            TextView chip = new TextView(activity);
-            chip.setText(formatZoomLabel(ratio, selected));
-            chip.setGravity(Gravity.CENTER);
-            chip.setIncludeFontPadding(false);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, selected ? 9.5f : 9f);
-            chip.setTypeface(Typeface.DEFAULT_BOLD);
-            chip.setTextColor(selected ? 0xFF111113 : 0xFFE4E4E7);
+        btn.setOnClickListener(v -> cycleZoomRatio(activity));
+        btn.setOnLongClickListener(v -> {
+            applyZoomRatio(activity, 1.0f);
+            return true;
+        });
 
-            GradientDrawable chipBg = new GradientDrawable();
-            chipBg.setShape(GradientDrawable.OVAL);
-            chipBg.setColor(selected ? 0xEEFFB000 : Color.TRANSPARENT);
-            chip.setBackground(chipBg);
-
-            chip.setOnClickListener(v -> applyZoomRatio(activity, ratio));
-
-            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(chipSize, chipSize);
-            if (i > 0) cLp.leftMargin = dp(activity, 2);
-            bar.addView(chip, cLp);
-        }
-
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        int size = dp(activity, 40);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
         lp.gravity = Gravity.TOP | Gravity.END;
         lp.topMargin = dp(activity, 12);
         lp.rightMargin = dp(activity, 12);
-        container.addView(bar, lp);
+        container.addView(btn, lp);
     }
 
-    private static String formatZoomLabel(float ratio, boolean withX) {
-        String base = Math.abs(ratio - 0.5f) < 0.05f
-            ? "0.5"
-            : String.valueOf(Math.round(ratio));
-        return withX ? (base + "×") : base;
+    private static String formatZoomLabel(float ratio) {
+        float rounded = Math.round(ratio * 10f) / 10f;
+        if (Math.abs(rounded - Math.round(rounded)) < 0.05f) {
+            return Math.round(rounded) + "×";
+        }
+        return String.format(Locale.US, "%.1f×", rounded);
+    }
+
+    private static int nearestZoomStopIndex(float ratio) {
+        int best = 1; // 1.0f
+        float bestDiff = Float.MAX_VALUE;
+        for (int i = 0; i < ZOOM_STOPS.length; i++) {
+            float diff = Math.abs(ratio - ZOOM_STOPS[i]);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    public static void cycleZoomRatio(Activity activity) {
+        int startIdx = (nearestZoomStopIndex(activeZoomRatio) + 1) % ZOOM_STOPS.length;
+        tryCycleFrom(activity, startIdx, 0);
+    }
+
+    private static void tryCycleFrom(Activity activity, int stopIndex, int attempted) {
+        if (attempted >= ZOOM_STOPS.length) {
+            if (activity != null && !activity.isFinishing()) {
+                Toast.makeText(activity, "Camera hiện tại không hỗ trợ đổi mức zoom", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        float target = ZOOM_STOPS[stopIndex];
+        ZoomDispatchResult res = dispatchZoom(activity, target, true, stopIndex, attempted);
+        if (res == ZoomDispatchResult.ACCEPTED) {
+            activeZoomRatio = target;
+            lastZoomState = null;
+            refreshHud(activity);
+            return;
+        }
+        if (res == ZoomDispatchResult.OUT_OF_RANGE) {
+            if (target < 0.99f && Math.abs(target - 0.5f) < 0.05f) {
+                ZoomEntry active = activeZoomEntry;
+                float wideFallback = (active != null && !Float.isNaN(active.minZoom)
+                        && active.minZoom < 0.95f && active.minZoom >= 0.4f)
+                    ? active.minZoom : 0.6f;
+                if (wideFallback < 0.95f) {
+                    ZoomDispatchResult fb = dispatchZoom(activity, wideFallback, false, stopIndex, attempted);
+                    if (fb == ZoomDispatchResult.ACCEPTED) {
+                        activeZoomRatio = wideFallback;
+                        lastZoomState = null;
+                        refreshHud(activity);
+                        return;
+                    }
+                }
+            }
+            tryCycleFrom(activity, (stopIndex + 1) % ZOOM_STOPS.length, attempted + 1);
+            return;
+        }
+        if (activity != null && !activity.isFinishing()) {
+            Toast.makeText(activity, "Camera chưa sẵn sàng để đổi ống kính", Toast.LENGTH_SHORT).show();
+        }
     }
 
     public static void applyZoomRatio(Activity activity, float ratio) {
-        activeZoomRatio = ratio;
-        lastZoomState = null;
-        refreshHud(activity);
-        setZoomInternal(activity, ratio, true);
+        ZoomDispatchResult res = dispatchZoom(activity, ratio, false, -1, 0);
+        if (res == ZoomDispatchResult.ACCEPTED) {
+            activeZoomRatio = ratio;
+            lastZoomState = null;
+            refreshHud(activity);
+        } else if (res == ZoomDispatchResult.NO_CONTROLLER && activity != null && !activity.isFinishing()) {
+            Toast.makeText(activity, "Camera chưa sẵn sàng để đổi ống kính", Toast.LENGTH_SHORT).show();
+        }
     }
 
-    private static void setZoomInternal(Activity activity, float ratio, boolean allowUltrawideFallback) {
-        boolean dispatched = false;
+    private enum ZoomDispatchResult {
+        ACCEPTED,
+        OUT_OF_RANGE,
+        NO_CONTROLLER
+    }
+
+    private static List<ZoomEntry> orderedZoomCandidates() {
+        List<ZoomEntry> snapshot;
+        synchronized (TRACKED_ZOOM) {
+            snapshot = new ArrayList<>(TRACKED_ZOOM.size());
+            for (int i = TRACKED_ZOOM.size() - 1; i >= 0; i--) {
+                ZoomEntry e = TRACKED_ZOOM.get(i);
+                if (e.get() == null) {
+                    TRACKED_ZOOM.remove(i);
+                    if (activeZoomEntry == e) activeZoomEntry = null;
+                    if (lastZoomEntry == e) lastZoomEntry = null;
+                } else {
+                    snapshot.add(e);
+                }
+            }
+        }
+        List<ZoomEntry> ordered = new ArrayList<>(snapshot.size() + 2);
+        addUniqueCandidate(ordered, activeZoomEntry);
+        addUniqueCandidate(ordered, lastZoomEntry);
+        for (ZoomEntry e : snapshot) {
+            addUniqueCandidate(ordered, e);
+        }
+        return ordered;
+    }
+
+    private static void addUniqueCandidate(List<ZoomEntry> list, ZoomEntry candidate) {
+        if (candidate == null || candidate.get() == null) return;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i) == candidate) return;
+        }
+        list.add(candidate);
+    }
+
+    private static ZoomDispatchResult dispatchZoom(
+        Activity activity,
+        float ratio,
+        boolean cycling,
+        int stopIndex,
+        int attempted
+    ) {
+        List<ZoomEntry> candidates = orderedZoomCandidates();
+        if (!candidates.isEmpty()) {
+            return tryCandidates(activity, candidates, 0, ratio, cycling, stopIndex, attempted);
+        }
+
         ViewGroup preview = findPreviewView(activity);
         if (preview != null) {
             try {
@@ -505,54 +712,216 @@ public final class LocketCameraHud {
                 if (cameraController != null) {
                     Method setZoom = cameraController.getClass().getMethod("setZoomRatio", float.class);
                     Object res = setZoom.invoke(cameraController, ratio);
-                    watchZoomFuture(activity, res, ratio, allowUltrawideFallback);
-                    dispatched = true;
+                    if (res instanceof Future<?>) {
+                        Future<?> f = (Future<?>) res;
+                        if (f.isDone()) {
+                            try {
+                                f.get();
+                                return ZoomDispatchResult.ACCEPTED;
+                            } catch (Throwable failure) {
+                                return isOutOfRangeFailure(failure)
+                                    ? ZoomDispatchResult.OUT_OF_RANGE
+                                    : ZoomDispatchResult.NO_CONTROLLER;
+                            }
+                        }
+                    }
+                    return ZoomDispatchResult.ACCEPTED;
                 }
             } catch (Throwable ignored) {
             }
         }
-
-        Object locketZoomCtrl = zoomControllerRef.get();
-        if (locketZoomCtrl != null) {
-            try {
-                Method setZoom = locketZoomCtrl.getClass().getMethod("e", float.class);
-                Object res = setZoom.invoke(locketZoomCtrl, ratio);
-                watchZoomFuture(activity, res, ratio, allowUltrawideFallback);
-                dispatched = true;
-            } catch (Throwable ignored) {
-            }
-        }
-
-        if (!dispatched && activity != null && !activity.isFinishing()) {
-            Toast.makeText(activity, "Camera chưa sẵn sàng để đổi ống kính", Toast.LENGTH_SHORT).show();
-        }
+        return ZoomDispatchResult.NO_CONTROLLER;
     }
 
-    private static void watchZoomFuture(
+    private static ZoomDispatchResult tryCandidates(
         Activity activity,
-        Object result,
-        float requestedRatio,
-        boolean allowUltrawideFallback
+        List<ZoomEntry> candidates,
+        int startIndex,
+        float ratio,
+        boolean cycling,
+        int stopIndex,
+        int attempted
     ) {
-        if (!(result instanceof Future<?>)) return;
-        final Future<?> future = (Future<?>) result;
+        boolean sawOutOfRange = false;
+        for (int i = startIndex; i < candidates.size(); i++) {
+            ZoomEntry entry = candidates.get(i);
+            Object ctrl = entry.get();
+            if (ctrl == null) continue;
+            Method setter = findZoomSetter(ctrl.getClass());
+            if (setter == null) continue;
+
+            Object res;
+            APPLYING_ZOOM.set(Boolean.TRUE);
+            try {
+                res = setter.invoke(ctrl, ratio);
+            } catch (Throwable ignored) {
+                continue;
+            } finally {
+                APPLYING_ZOOM.remove();
+            }
+
+            if (!(res instanceof Future<?>)) {
+                activeZoomEntry = entry;
+                return ZoomDispatchResult.ACCEPTED;
+            }
+
+            Future<?> future = (Future<?>) res;
+            if (!future.isDone()) {
+                activeZoomEntry = entry;
+                watchAsyncZoomFuture(activity, entry, candidates, i + 1, future, ratio, cycling, stopIndex, attempted);
+                return ZoomDispatchResult.ACCEPTED;
+            }
+
+            try {
+                future.get();
+                activeZoomEntry = entry;
+                return ZoomDispatchResult.ACCEPTED;
+            } catch (Throwable failure) {
+                if (isOutOfRangeFailure(failure)) {
+                    activeZoomEntry = entry;
+                    parseZoomRangeInto(entry, failure);
+                    return ZoomDispatchResult.OUT_OF_RANGE;
+                }
+                if (isCameraInactiveFailure(failure)) {
+                    continue;
+                }
+                sawOutOfRange = true;
+            }
+        }
+        return sawOutOfRange ? ZoomDispatchResult.OUT_OF_RANGE : ZoomDispatchResult.NO_CONTROLLER;
+    }
+
+    private static void watchAsyncZoomFuture(
+        Activity activity,
+        ZoomEntry entry,
+        List<ZoomEntry> candidates,
+        int nextCandidateIdx,
+        Future<?> future,
+        float requestedRatio,
+        boolean cycling,
+        int stopIndex,
+        int attempted
+    ) {
         MAIN.postDelayed(() -> {
             if (!future.isDone()) return;
             try {
                 future.get();
             } catch (Throwable failure) {
-                if (requestedRatio < 0.99f) {
-                    if (allowUltrawideFallback && Math.abs(requestedRatio - 0.5f) < 0.05f) {
-                        setZoomInternal(activity, 0.6f, false);
-                    } else if (activity != null && !activity.isFinishing()) {
+                if (isOutOfRangeFailure(failure)) {
+                    parseZoomRangeInto(entry, failure);
+                    if (cycling && stopIndex >= 0) {
+                        if (requestedRatio < 0.99f && Math.abs(requestedRatio - 0.5f) < 0.05f) {
+                            float wideFallback = (!Float.isNaN(entry.minZoom)
+                                    && entry.minZoom < 0.95f && entry.minZoom >= 0.4f)
+                                ? entry.minZoom : 0.6f;
+                            if (wideFallback < 0.95f
+                                    && dispatchZoom(activity, wideFallback, false, stopIndex, attempted)
+                                        == ZoomDispatchResult.ACCEPTED) {
+                                activeZoomRatio = wideFallback;
+                                lastZoomState = null;
+                                refreshHud(activity);
+                                return;
+                            }
+                        }
+                        tryCycleFrom(activity, (stopIndex + 1) % ZOOM_STOPS.length, attempted + 1);
+                    } else if (requestedRatio < 0.99f && activity != null && !activity.isFinishing()) {
                         activeZoomRatio = 1.0f;
                         lastZoomState = null;
                         refreshHud(activity);
-                        Toast.makeText(activity, "Camera hiện tại không hỗ trợ 0.5×", Toast.LENGTH_SHORT).show();
+                    }
+                } else if (isCameraInactiveFailure(failure) && nextCandidateIdx < candidates.size()) {
+                    ZoomDispatchResult retry = tryCandidates(
+                        activity, candidates, nextCandidateIdx, requestedRatio, cycling, stopIndex, attempted);
+                    if (retry == ZoomDispatchResult.OUT_OF_RANGE && cycling && stopIndex >= 0) {
+                        tryCycleFrom(activity, (stopIndex + 1) % ZOOM_STOPS.length, attempted + 1);
                     }
                 }
             }
-        }, 160L);
+        }, 140L);
+    }
+
+    private static Method findZoomSetter(Class<?> cls) {
+        Method cached = ZOOM_SETTERS.get(cls);
+        if (cached != null) return cached;
+        Method found = null;
+        try {
+            found = cls.getMethod("e", float.class);
+        } catch (Throwable ignored) {
+            for (Method m : cls.getDeclaredMethods()) {
+                Class<?>[] params = m.getParameterTypes();
+                if (params.length == 1 && params[0] == float.class
+                        && m.getReturnType() != void.class) {
+                    m.setAccessible(true);
+                    found = m;
+                    break;
+                }
+            }
+        }
+        if (found != null) {
+            ZOOM_SETTERS.put(cls, found);
+        }
+        return found;
+    }
+
+    private static boolean isOutOfRangeFailure(Throwable t) {
+        Throwable cur = t;
+        for (int depth = 0; cur != null && depth < 5; depth++) {
+            if (cur instanceof IllegalArgumentException) {
+                return true;
+            }
+            String msg = cur.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase(Locale.US);
+                if (lower.contains("range") || lower.contains("zoomratio")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private static boolean isCameraInactiveFailure(Throwable t) {
+        Throwable cur = t;
+        for (int depth = 0; cur != null && depth < 5; depth++) {
+            String msg = cur.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase(Locale.US);
+                if (lower.contains("not active") || lower.contains("closed")
+                        || lower.contains("cancel") || lower.contains("disconnected")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private static void parseZoomRangeInto(ZoomEntry entry, Throwable t) {
+        Throwable cur = t;
+        for (int depth = 0; cur != null && depth < 5; depth++) {
+            String msg = cur.getMessage();
+            if (msg != null) {
+                Matcher m = ZOOM_RANGE_PATTERN.matcher(msg);
+                if (m.find()) {
+                    try {
+                        String g1 = m.group(1);
+                        String g2 = m.group(2);
+                        if (g1 != null && g2 != null) {
+                            float min = Float.parseFloat(g1);
+                            float max = Float.parseFloat(g2);
+                            if (min > 0f && max >= min) {
+                                entry.minZoom = min;
+                                entry.maxZoom = max;
+                                return;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            cur = cur.getCause();
+        }
     }
 
     static void showCountdownView(Activity activity, int secondsLeft, Runnable onCancel) {
@@ -642,9 +1011,10 @@ public final class LocketCameraHud {
         }
 
         String activeStyle = LocketSettings.getFilmStyleId();
+        String activeFrame = LocketSettings.getCameraFrameId();
         int pbCount = photoboothEnabled ? LocketSettings.getPhotoboothCount() : 0;
         String state = cameraEnabled + ":" + photoboothEnabled + ":" + carouselExpanded
-            + ":" + activeStyle + ":" + pbCount;
+            + ":" + activeStyle + ":" + activeFrame + ":" + pbCount;
         if (existing != null && state.equals(lastHudState)) {
             return;
         }
@@ -656,12 +1026,15 @@ public final class LocketCameraHud {
         if (!carouselExpanded) {
             boolean filterActive = cameraEnabled
                 && !LocketFilmStyle.ORIGINAL_ID.equals(activeStyle);
-            boolean anyActive = filterActive || pbCount > 0;
+            boolean frameActive = cameraEnabled
+                && LocketOverlayFrames.isActive(activeFrame);
+            boolean anyActive = filterActive || frameActive || pbCount > 0;
 
             TextView fab = new TextView(activity);
             fab.setTag(HUD_TAG);
             fab.setText("✨");
-            fab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            fab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            fab.setIncludeFontPadding(false);
             fab.setGravity(Gravity.CENTER);
             fab.setTextColor(anyActive ? 0xFF111113 : 0xFFF5F5F7);
             GradientDrawable fabBg = new GradientDrawable();
@@ -680,11 +1053,11 @@ public final class LocketCameraHud {
                 return true;
             });
 
-            int size = dp(activity, 40);
+            int size = dp(activity, 32);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
             lp.gravity = Gravity.BOTTOM | Gravity.END;
-            lp.rightMargin = dp(activity, 12);
-            lp.bottomMargin = dp(activity, 12);
+            lp.rightMargin = dp(activity, 20);
+            lp.bottomMargin = dp(activity, 16);
             container.addView(fab, lp);
             return;
         }
@@ -760,9 +1133,9 @@ public final class LocketCameraHud {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.BOTTOM;
-        lp.leftMargin = dp(activity, 10);
-        lp.rightMargin = dp(activity, 10);
-        lp.bottomMargin = dp(activity, 10);
+        lp.leftMargin = dp(activity, 16);
+        lp.rightMargin = dp(activity, 16);
+        lp.bottomMargin = dp(activity, 14);
         container.addView(bar, lp);
     }
 
@@ -799,7 +1172,7 @@ public final class LocketCameraHud {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(activity);
-        title.setText("Kho Filter & Photobooth ♡");
+        title.setText("Kho Filter, Khung & Photobooth ♡");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         title.setTextColor(0xFFF5F5F7);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -872,6 +1245,17 @@ public final class LocketCameraHud {
             }
             fScroll.addView(fRow);
             content.addView(fScroll);
+
+            // Section 1.5: Live WebP Idol & Photoism Frames (single-shot overlay)
+            String activeFrameId = LocketSettings.getCameraFrameId();
+            content.addView(sectionHeader(activity, "🌟 Khung chụp cùng Idol & Photoism (WebP)"));
+            content.addView(buildOverlayFrameStrip(
+                activity, dialog, LocketOverlayFrames.CAT_IDOL, activeFrameId, true));
+
+            // Section 1.6: Live WebP Cute & Trending Frames (single-shot overlay)
+            content.addView(sectionHeader(activity, "🎀 Khung Cute, Tạp chí & Trend (WebP)"));
+            content.addView(buildOverlayFrameStrip(
+                activity, dialog, null, activeFrameId, false));
         }
 
         // Sections 2..5: Photobooth 2, 3, 4, 6 Ảnh
@@ -934,6 +1318,113 @@ public final class LocketCameraHud {
             win.setDimAmount(0.35f);
         }
         dialog.show();
+    }
+
+    private static HorizontalScrollView buildOverlayFrameStrip(
+        Activity activity,
+        Dialog parentDialog,
+        String categoryFilter,
+        String activeFrameId,
+        boolean includeCustomAndOff
+    ) {
+        HorizontalScrollView scroll = new HorizontalScrollView(activity);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        if (includeCustomAndOff) {
+            // Card 1: Turn off frame
+            boolean offSelected = !LocketOverlayFrames.isActive(activeFrameId);
+            row.addView(buildActionFrameCard(activity, "✕", "Tắt khung", offSelected, 0xFF202026, () -> {
+                LocketSettings.setCameraFrameId(LocketOverlayFrames.NONE_ID);
+                parentDialog.dismiss();
+                refreshHud(activity);
+            }));
+
+            // Card 2: Import Custom Idol PNG/WebP from Gallery or URL
+            boolean customSelected = LocketOverlayFrames.CUSTOM_ID.equals(activeFrameId);
+            row.addView(buildActionFrameCard(activity, "＋", "Idol riêng", customSelected, 0xFF2B2316, () -> {
+                parentDialog.dismiss();
+                LocketOverlayFrames.showCustomFramePicker(activity, () -> refreshHud(activity));
+            }));
+        }
+
+        for (LocketOverlayFrames.FrameItem item : LocketOverlayFrames.BUILTIN_FRAMES) {
+            if (categoryFilter != null) {
+                if (!categoryFilter.equals(item.category)) continue;
+            } else {
+                if (LocketOverlayFrames.CAT_IDOL.equals(item.category)) continue;
+            }
+            boolean selected = item.id.equals(activeFrameId);
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4));
+
+            View thumb = LocketOverlayFrames.createFrameThumbTile(activity, item, selected);
+            card.addView(thumb, new LinearLayout.LayoutParams(dp(activity, 68), dp(activity, 68)));
+
+            TextView lbl = new TextView(activity);
+            lbl.setText(item.label);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            lbl.setTextColor(selected ? 0xFFFFB000 : 0xFFE4E4E7);
+            if (selected) lbl.setTypeface(Typeface.DEFAULT_BOLD);
+            lbl.setGravity(Gravity.CENTER);
+            lbl.setMaxLines(2);
+            lbl.setPadding(0, dp(activity, 4), 0, 0);
+            card.addView(lbl, new LinearLayout.LayoutParams(dp(activity, 72), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            card.setOnClickListener(v -> {
+                String next = selected ? LocketOverlayFrames.NONE_ID : item.id;
+                LocketSettings.setCameraFrameId(next);
+                parentDialog.dismiss();
+                refreshHud(activity);
+            });
+            row.addView(card);
+        }
+
+        scroll.addView(row);
+        return scroll;
+    }
+
+    private static LinearLayout buildActionFrameCard(
+        Activity activity,
+        String icon,
+        String label,
+        boolean selected,
+        int bgColor,
+        Runnable onClick
+    ) {
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4));
+
+        TextView tile = new TextView(activity);
+        tile.setText(icon);
+        tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+        tile.setTypeface(Typeface.DEFAULT_BOLD);
+        tile.setGravity(Gravity.CENTER);
+        tile.setTextColor(selected ? 0xFFFFB000 : 0xFFF5F5F7);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(dp(activity, 14));
+        bg.setStroke(dp(activity, selected ? 2 : 1), selected ? 0xFFFFB000 : 0x44FFFFFF);
+        tile.setBackground(bg);
+        card.addView(tile, new LinearLayout.LayoutParams(dp(activity, 68), dp(activity, 68)));
+
+        TextView lbl = new TextView(activity);
+        lbl.setText(label);
+        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        lbl.setTextColor(selected ? 0xFFFFB000 : 0xFFE4E4E7);
+        if (selected) lbl.setTypeface(Typeface.DEFAULT_BOLD);
+        lbl.setGravity(Gravity.CENTER);
+        lbl.setMaxLines(2);
+        lbl.setPadding(0, dp(activity, 4), 0, 0);
+        card.addView(lbl, new LinearLayout.LayoutParams(dp(activity, 72), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        card.setOnClickListener(v -> onClick.run());
+        return card;
     }
 
     private static TextView sectionHeader(Context ctx, String text) {
