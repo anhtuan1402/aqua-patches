@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-15T09:07:21",
-  "description": "## [1.14.3](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.2...v1.14.3) (2026-12-15)\n\n### 🐛 Bug Fixes\n\n* **Facebook:** pin Android 11+ versionCode 708024899 for 590.1.0.55.111 and clarify Superpack DEX error ([c79aecc](https://github.com/anhtuan1402/aqua-patches/commit/c79aeccc48efde0ab48f3b5a595850b645c67a3b))",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.14.3/patches-1.14.3.mpp",
+  "created_at": "2026-12-16T09:46:19",
+  "description": "## [1.15.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.14.3...v1.15.0) (2026-12-16)\n\n### ✨ New Features\n\n* **Locket:** add camera HUD with center timer, top-right lens picker, film filters, and photobooth ([1f1019e](https://github.com/anhtuan1402/aqua-patches/commit/1f1019e3f7d67495fa8369e9815d318d15d3dc44))\n\n### 🐛 Bug Fixes\n\n* **CI:** migrate Morphe plugin to software.morphe.patches 2.3.1 ([7bceec3](https://github.com/anhtuan1402/aqua-patches/commit/7bceec36e8574273114a9a3c56612e7fedc562d0))\n* **CI:** use Google Maven Central mirror in settings.gradle.kts to avoid HTTP 429 ([c2a01ec](https://github.com/anhtuan1402/aqua-patches/commit/c2a01eccb8a6b380547e247c686f003464724dbe))",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.15.0/patches-1.15.0.mpp",
   "signature_download_url": "",
-  "version": "1.14.3"
+  "version": "1.15.0"
 }
