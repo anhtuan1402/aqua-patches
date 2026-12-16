@@ -1,3 +1,9 @@
+## [1.17.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.16.0...v1.17.0) (2026-12-16)
+
+### ✨ New Features
+
+* **Locket:** fix 0.5x ultrawide, add iOS filters & WebP frames, align HUD & smooth 120fps scroll ([d8d8aa7](https://github.com/anhtuan1402/aqua-patches/commit/d8d8aa79035bb4827ffb28cb8e658a6756e78f9e))
+
 ## [1.16.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.15.0...v1.16.0) (2026-12-16)
 
 ### ✨ New Features
