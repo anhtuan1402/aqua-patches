@@ -31,6 +31,10 @@ public final class MessengerSettings {
         MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_ALLOW_SCREENSHOTS);
     }
 
+    public static void attachKeepUnsent(Activity activity, ViewGroup container) {
+        MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_KEEP_UNSENT);
+    }
+
     public static void attachInboxAds(Activity activity, ViewGroup container) {
         MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_INBOX_ADS);
     }

@@ -48,6 +48,7 @@ public final class MessengerSettingsPage {
     static final int FEATURE_DISABLE_UPDATES = 1 << 12;
     static final int FEATURE_PATCH_UPDATES = 1 << 13;
     static final int FEATURE_LIQUID_GLASS = 1 << 14;
+    static final int FEATURE_KEEP_UNSENT = 1 << 15;
 
     private MessengerSettingsPage() { }
 
@@ -337,7 +338,7 @@ public final class MessengerSettingsPage {
 
         // 1. Privacy
         int privacyMask = FEATURE_READ_RECEIPTS | FEATURE_TYPING_INDICATOR | FEATURE_ANONYMOUS_STORY
-            | FEATURE_SCREENSHOT_DETECTION | FEATURE_ALLOW_SCREENSHOTS;
+            | FEATURE_SCREENSHOT_DETECTION | FEATURE_ALLOW_SCREENSHOTS | FEATURE_KEEP_UNSENT;
         if ((features & privacyMask) != 0) {
             MessengerUi.addCategoryHeader(content, activity, vi ? "Quyền riêng tư" : "Privacy", dark);
             LinearLayout card = MessengerUi.createGroupCard(content, activity, dark);
@@ -401,6 +402,17 @@ public final class MessengerSettingsPage {
                         prefs.edit().putBoolean(MessengerPrefs.ALLOW_SCREENSHOTS, enabled).apply();
                         invokeStaticRefresh("app.aqua.extension.messenger.privacy.MessengerScreenshots");
                     }
+                );
+            }
+            if ((features & FEATURE_KEEP_UNSENT) != 0) {
+                MessengerUi.addToggleRow(
+                    card, activity,
+                    vi ? "Giữ tin nhắn đã thu hồi" : "Keep unsent messages",
+                    vi ? "Giữ tin nhắn trên màn hình sau khi đối phương thu hồi (gắn nhãn [unsent]). Với chat E2EE chỉ giữ lại nội dung chữ đã hiển thị."
+                        : "Keeps messages on screen after someone unsends them, marked [unsent]. In E2EE chats it keeps text already shown.",
+                    prefs.getBoolean(MessengerPrefs.KEEP_UNSENT, MessengerPrefs.DEFAULT_KEEP_UNSENT),
+                    true, dark,
+                    enabled -> prefs.edit().putBoolean(MessengerPrefs.KEEP_UNSENT, enabled).apply()
                 );
             }
         }
