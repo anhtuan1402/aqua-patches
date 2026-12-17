@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.18.0",
+  "version": "1.18.1",
   "patches": [
     {
       "name": "Ad-Free & Privacy Suite",
@@ -18,11 +18,11 @@
           "formFactor": "MOBILE",
           "targets": [
             {
-              "version": "2.4.1",
+              "version": "2.5.2",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 30,
-              "description": "Android 10+ (arm64-v8a)"
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
             }
           ]
         }
@@ -253,11 +253,11 @@
           "formFactor": "MOBILE",
           "targets": [
             {
-              "version": "2.4.1",
+              "version": "2.5.2",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 30,
-              "description": "Android 10+ (arm64-v8a)"
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
             }
           ]
         }
@@ -1674,11 +1674,11 @@
           "formFactor": "MOBILE",
           "targets": [
             {
-              "version": "2.4.1",
+              "version": "2.5.2",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 30,
-              "description": "Android 10+ (arm64-v8a)"
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
             }
           ]
         }
