@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-16T12:09:07",
-  "description": "## [1.18.0](https://github.com/anhtuan1402/aqua-patches/compare/v1.17.0...v1.18.0) (2026-12-16)\n\n### ✨ New Features\n\n* **Locket:** add Locket.vn frames & live features, clean settings, fix filter scroll & edge tab ([6e8f7e3](https://github.com/anhtuan1402/aqua-patches/commit/6e8f7e3b91e32abacdef45eeccaf9380d499fab9))",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.18.0/patches-1.18.0.mpp",
+  "created_at": "2026-12-17T06:13:04",
+  "description": "## [1.18.1](https://github.com/anhtuan1402/aqua-patches/compare/v1.18.0...v1.18.1) (2026-12-17)\n\n### 🚀 Updated App Support\n\n* **Locket:** update support to v2.5.2 (682), remove custom zoom & round filter corners ([4ec6d02](https://github.com/anhtuan1402/aqua-patches/commit/4ec6d02ef8420cbe39b402ec5aa8cfc23407b33e))",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.18.1/patches-1.18.1.mpp",
   "signature_download_url": "",
-  "version": "1.18.0"
+  "version": "1.18.1"
 }
