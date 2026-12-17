@@ -35,6 +35,18 @@ public final class MessengerSettings {
         MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_KEEP_UNSENT);
     }
 
+    public static void attachAppearOffline(Activity activity, ViewGroup container) {
+        MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_APPEAR_OFFLINE);
+    }
+
+    public static void attachHoldStories(Activity activity, ViewGroup container) {
+        MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_HOLD_STORIES);
+    }
+
+    public static void attachOriginalVideo(Activity activity, ViewGroup container) {
+        MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_ORIGINAL_VIDEO);
+    }
+
     public static void attachInboxAds(Activity activity, ViewGroup container) {
         MessengerSettingsPage.attach(activity, container, MessengerSettingsPage.FEATURE_INBOX_ADS);
     }
