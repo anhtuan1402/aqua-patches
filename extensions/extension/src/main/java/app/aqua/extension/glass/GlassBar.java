@@ -697,7 +697,7 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
 
         // Move white digits and anti-aliased edge/cutout ring pixels belonging to the badge.
         int badgeDim = Math.max(br - bl + 1, bb - bt + 1);
-        int pad = Math.max(4, Math.min(14, Math.round(badgeDim * 0.25f)));
+        int pad = Math.max(8, Math.min(28, Math.round(badgeDim * 0.45f)));
         int el = Math.max(0, bl - pad);
         int et = Math.max(0, bt - pad);
         int er = Math.min(w - 1, br + pad);
@@ -723,11 +723,11 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
             }
         }
 
-        // Tightly re-crop the icon without the protruding badge or faint ghost pixels so FIT_CENTER keeps full size.
+        // Tightly re-crop the icon without the protruding badge or faint shadow pixels so FIT_CENTER keeps full size.
         int il = w, it = h, ir = -1, ib = -1;
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                if (Color.alpha(px[y * w + x]) > 48) {
+                if (Color.alpha(px[y * w + x]) > 96) {
                     if (x < il) il = x;
                     if (x > ir) ir = x;
                     if (y < it) it = y;
@@ -892,7 +892,7 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
 
     private File formFile(int i, boolean on) {
         String name = act.getPackageName() + "_" + src.name(i)
-            + "_" + (night ? "d" : "l") + "_" + (on ? "on" : "off") + ".png";
+            + "_" + (night ? "d" : "l") + "_" + (on ? "on" : "off") + "_v2.png";
         File dir = new File(act.getCacheDir(), "aquaglass_icons");
         if (!dir.isDirectory()) dir.mkdirs();
         return new File(dir, name);
