@@ -701,6 +701,7 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
         int et = Math.max(0, bt - pad);
         int er = Math.min(w - 1, br + pad);
         int eb = Math.min(h - 1, bb + pad);
+        int fbl = bl, fbt = bt, fbr = br, fbb = bb;
         for (int y = et; y <= eb; y++) {
             for (int x = el; x <= er; x++) {
                 int i = y * w + x;
@@ -713,15 +714,19 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
                 if (insideStrict || outerProtruding || pinkishOrSoft) {
                     badge[i] = p;
                     px[i] = 0;
+                    if (x < fbl) fbl = x;
+                    if (x > fbr) fbr = x;
+                    if (y < fbt) fbt = y;
+                    if (y > fbb) fbb = y;
                 }
             }
         }
 
-        // Tightly re-crop the icon without the protruding badge so FIT_CENTER never shrinks the icon.
+        // Tightly re-crop the icon without the protruding badge or faint ghost pixels so FIT_CENTER keeps full size.
         int il = w, it = h, ir = -1, ib = -1;
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                if (Color.alpha(px[y * w + x]) > 24) {
+                if (Color.alpha(px[y * w + x]) > 48) {
                     if (x < il) il = x;
                     if (x > ir) ir = x;
                     if (y < it) it = y;
@@ -737,18 +742,18 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
 
         int iw = ir - il + 1;
         int ih = ib - it + 1;
-        int bw = br - bl + 1;
-        int bh = bb - bt + 1;
+        int bw = fbr - fbl + 1;
+        int bh = fbb - fbt + 1;
         Bitmap croppedIcon = Bitmap.createBitmap(rawIcon, il, it, iw, ih);
-        Bitmap croppedBadge = Bitmap.createBitmap(rawBadge, bl, bt, bw, bh);
+        Bitmap croppedBadge = Bitmap.createBitmap(rawBadge, fbl, fbt, bw, bh);
         if (croppedIcon != rawIcon) rawIcon.recycle();
         if (croppedBadge != rawBadge) rawBadge.recycle();
 
         float iconMax = Math.max(1f, Math.max(iw, ih));
         float icx = (il + ir) * 0.5f;
         float icy = (it + ib) * 0.5f;
-        float bcx = (bl + br) * 0.5f;
-        float bcy = (bt + bb) * 0.5f;
+        float bcx = (fbl + fbr) * 0.5f;
+        float bcy = (fbt + fbb) * 0.5f;
         return new SplitIcon(
             croppedIcon,
             croppedBadge,
@@ -1075,7 +1080,7 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
     private float capsuleHeightDp() { return 42f; }
 
     private int iconSizePx(boolean pic) {
-        return dp(pic ? 32 : 28);
+        return dp(pic ? 26 : 24);
     }
 
     private int dockPadX() { return dp(6); }
