@@ -1075,7 +1075,7 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
     private float capsuleHeightDp() { return 42f; }
 
     private int iconSizePx(boolean pic) {
-        return dp(pic ? 26 : 24);
+        return dp(pic ? 32 : 28);
     }
 
     private int dockPadX() { return dp(6); }
