@@ -696,7 +696,8 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
         }
 
         // Move white digits and anti-aliased edge/cutout ring pixels belonging to the badge.
-        int pad = Math.max(2, Math.min(4, Math.round(Math.min(w, h) * 0.04f)));
+        int badgeDim = Math.max(br - bl + 1, bb - bt + 1);
+        int pad = Math.max(4, Math.min(14, Math.round(badgeDim * 0.25f)));
         int el = Math.max(0, bl - pad);
         int et = Math.max(0, bt - pad);
         int er = Math.min(w - 1, br + pad);
