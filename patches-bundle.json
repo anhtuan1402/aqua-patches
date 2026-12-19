@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-19T13:58:42",
-  "description": "## v1.21.0\n\n* chore: bump version to 1.21.0 (c2b5c5b)\n* ci: upload test .mpp artifact on non-release commits (6f134d5)\n* fix(facebook): filter video/reels ads and enlarge glass bar icons (cf55248)\n* style(settings): match Aqua Settings UI to ColorOS 17 Gboard style (9455aff)",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.21.0/patches-1.21.0.mpp",
+  "created_at": "2026-12-19T14:54:47",
+  "description": "## v1.21.1\n\n* fix(glass): restore 24/26dp icon size and fix badged icon crop (v1.21.1) (54dbb30)",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.21.1/patches-1.21.1.mpp",
   "signature_download_url": "",
-  "version": "1.21.0"
+  "version": "1.21.1"
 }
