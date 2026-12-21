@@ -91,6 +91,7 @@ public final class LocketCameraHud {
     private static final ButtonMetrics METRICS = new ButtonMetrics();
     private static WeakReference<Activity> installedActivity = new WeakReference<>(null);
     private static boolean carouselExpanded;
+    private static boolean carouselAnimating;
     private static boolean refreshScheduled;
     private static int savedCarouselScrollX;
     private static int savedSheetScrollY;
@@ -157,6 +158,10 @@ public final class LocketCameraHud {
     public static void collapseCarousel() {
         carouselExpanded = false;
         lastHudState = null;
+    }
+
+    public static boolean isCarouselExpanded() {
+        return carouselExpanded;
     }
 
     static void clipToViewfinderCorners(View view) {
@@ -559,6 +564,7 @@ public final class LocketCameraHud {
         hudRoot.setClickable(false);
         hudRoot.setFocusable(false);
         hudRoot.setVisibility(View.GONE);
+        clipToViewfinderCorners(hudRoot);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         lp.gravity = Gravity.TOP | Gravity.START;
@@ -939,7 +945,9 @@ public final class LocketCameraHud {
             }
 
             fab.setOnClickListener(v -> {
+                if (carouselAnimating) return;
                 carouselExpanded = true;
+                lastHudState = null;
                 refreshHud(activity);
             });
             fab.setOnLongClickListener(v -> {
@@ -949,25 +957,43 @@ public final class LocketCameraHud {
             return;
         }
 
-        // Expanded floating inline camera row: [ ✕ ]   [ cam1  cam2  cam3 ... ]   [ 🎞 ]
-        // Transparent background floating directly over the bottom of the viewfinder (matches iOS Locket).
+        // Expanded floating frosted-glass camera capsule: [ ✕ | cam1 cam2 cam3 ... | filter ]
+        // Opaque enough (0xF4141418) to cleanly cover Locket's bottom Compose buttons without bleed-through.
         LinearLayout bar = new LinearLayout(activity);
         bar.setTag(HUD_TAG);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setClickable(false);
-        bar.setFocusable(false);
+        bar.setClickable(true);
+        bar.setFocusable(true);
+        bar.setElevation(dp(activity, 8));
         bar.setClipChildren(false);
         bar.setClipToPadding(false);
-        bar.setPadding(0, dp(activity, 4), 0, dp(activity, 4));
+        int circleSize = Math.max(dp(activity, 36), Math.min(dp(activity, 40), fabSize));
+        bar.setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6));
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor(0xF4141418);
+        barBg.setCornerRadius(dp(activity, 26));
+        barBg.setStroke(dp(activity, 1), 0x2EFFFFFF);
+        bar.setBackground(barBg);
 
         // Left circular close button (✕)
-        int circleSize = Math.max(dp(activity, 38), Math.min(dp(activity, 44), fabSize));
         TextView closeBtn = circleIconBtn(activity, "✕", false);
         closeBtn.setElevation(dp(activity, 4));
         closeBtn.setOnClickListener(v -> {
-            carouselExpanded = false;
-            refreshHud(activity);
+            if (carouselAnimating) return;
+            carouselAnimating = true;
+            bar.animate()
+                .alpha(0f)
+                .translationX(dp(activity, 44))
+                .setDuration(200L)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator(1.4f))
+                .withEndAction(() -> {
+                    carouselAnimating = false;
+                    carouselExpanded = false;
+                    lastHudState = null;
+                    refreshHud(activity);
+                })
+                .start();
         });
         bar.addView(closeBtn, new LinearLayout.LayoutParams(circleSize, circleSize));
 
@@ -1040,10 +1066,22 @@ public final class LocketCameraHud {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.BOTTOM;
-        lp.leftMargin = fabSideM;
-        lp.rightMargin = fabSideM;
-        lp.bottomMargin = fabBotM;
+        int sideInset = Math.max(dp(activity, 10), fabSideM - dp(activity, 4));
+        int botInset = Math.max(dp(activity, 8), fabBotM - dp(activity, 4));
+        lp.leftMargin = sideInset;
+        lp.rightMargin = sideInset;
+        lp.bottomMargin = botInset;
         container.addView(bar, lp);
+
+        // Smoothly glide the filter strip out from the right button
+        bar.setAlpha(0f);
+        bar.setTranslationX(dp(activity, 52));
+        bar.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(260L)
+            .setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+            .start();
     }
 
     private static void updateCarouselSelectionInPlace(
