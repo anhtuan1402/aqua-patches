@@ -83,18 +83,20 @@ val locketCameraFiltersPatch = patch(
             )
         }
 
-        // 4. Hide Locket's bottom-center zoom/camera control when filter carousel is expanded
-        LocketZoomButtonFingerprint.matchSingle().method.addInstructions(
-            0,
-            """
-                invoke-static {}, $LOCKET_EXT/camera/LocketCameraHud;->isCarouselExpanded()Z
-                move-result v0
-                if-eqz v0, :aqua_show_zoom
-                return-void
-                :aqua_show_zoom
-                nop
-            """.trimIndent(),
-        )
+        // 4. Hide Locket's bottom-center zoom/camera control when filter carousel is expanded (best-effort)
+        runCatching {
+            LocketZoomButtonFingerprint.matchAll(0..1).singleOrNull()?.method?.addInstructions(
+                0,
+                """
+                    invoke-static {}, $LOCKET_EXT/camera/LocketCameraHud;->isCarouselExpanded()Z
+                    move-result v0
+                    if-eqz v0, :aqua_show_zoom
+                    return-void
+                    :aqua_show_zoom
+                    nop
+                """.trimIndent(),
+            )
+        }
     }
 }
 
