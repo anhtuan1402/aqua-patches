@@ -966,8 +966,8 @@ public final class LocketCameraHud {
         bar.setClickable(true);
         bar.setFocusable(true);
         bar.setElevation(dp(activity, 8));
-        bar.setClipChildren(false);
-        bar.setClipToPadding(false);
+        bar.setClipChildren(true);
+        bar.setClipToPadding(true);
         int circleSize = Math.max(dp(activity, 36), Math.min(dp(activity, 40), fabSize));
         bar.setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6));
         GradientDrawable barBg = new GradientDrawable();
@@ -997,11 +997,12 @@ public final class LocketCameraHud {
         });
         bar.addView(closeBtn, new LinearLayout.LayoutParams(circleSize, circleSize));
 
-        // Center horizontal 3D camera icon carousel (no labels, no dark box behind it)
+        // Center horizontal 3D camera icon carousel (strictly clipped inside scroll bounds so
+        // scrolling icons never overlap the left ✕ button or right filter button)
         HorizontalScrollView scroll = new HorizontalScrollView(activity);
         scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setClipChildren(false);
-        scroll.setClipToPadding(false);
+        scroll.setClipChildren(true);
+        scroll.setClipToPadding(true);
         LinearLayout items = new LinearLayout(activity);
         items.setOrientation(LinearLayout.HORIZONTAL);
         items.setGravity(Gravity.CENTER_VERTICAL);
