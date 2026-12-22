@@ -140,25 +140,81 @@ val blockBlastUnlockVipPatch = patch(
 
 /**
  * Disables ALL ads (banner, interstitial, app-open, rewarded, native) across every bundled ad SDK
- * in Block Blast! (AppLovin MAX, Google AdMob/AdManager, ByteDance Pangle, Unity Ads, IronSource,
- * InMobi, Vungle/Liftoff, Meta Audience Network, Bigo Ads).
+ * and Hungry Studio's internal mediation kill-switch (`StartUp2Trace`), AppLovin MAX internals
+ * (`MediationServiceImpl`, `MaxFullscreenAdImpl`), Hungry Ads adapters, AdMob, Pangle, Unity,
+ * IronSource, InMobi, Vungle, Meta, and Bigo.
  */
 @Suppress("unused")
 val blockBlastRemoveAdsPatch = patch(
     name = "Remove ads",
-    description = "Blocks all ads (interstitial, banner, app-open, rewarded, native) across all bundled ad SDKs in Block Blast!.",
+    description = "Blocks all ads via Hungry Studio's StartUp2Trace kill-switch, AppLovin MAX internals, Hungry Ads adapters, and all bundled ad SDKs.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_BLOCK_BLAST)
 
     execute {
+        val trueStubs = mapOf(
+            // Global ad kill-switch referenced across classes2..13 in Block Blast!
+            "Landroidx/startup/StartUp2Trace;" to setOf(
+                "stopAdmobADSLoad",
+                "stopAdmobCollectSignal",
+                "stopAdmobInitialize",
+                "stopCollectSignal",
+                "stopInitialize",
+                "stopLoadAdViewAd",
+                "stopLoadInterstitialAd",
+                "stopLoadRewardedAd",
+                "stopLoadRewardedInterstitialAd",
+                "stopRequestBannerAd",
+            ),
+        )
+
+        val falseStubs = mapOf(
+            "Landroidx/startup/StartUp2Trace;" to setOf("isInitAPS", "isInitPubMatic"),
+            "Lcom/applovin/impl/mediation/ads/MaxFullscreenAdImpl;" to setOf("isReady"),
+            "Lcom/applovin/mediation/ads/MaxInterstitialAd;" to setOf("isReady"),
+            "Lcom/applovin/mediation/ads/MaxAppOpenAd;" to setOf("isReady"),
+            "Lcom/applovin/mediation/ads/MaxRewardedAd;" to setOf("isReady"),
+            "Lcom/inmobi/ads/InMobiInterstitial;" to setOf("isReady"),
+            "Lcom/ironsource/mediationsdk/IronSource;" to setOf(
+                "isInterstitialReady",
+                "isRewardedVideoAvailable",
+            ),
+            "Lcom/vungle/ads/BaseAd;" to setOf("canPlayAd"),
+        )
+
         val voidStubs = mapOf(
-            // AppLovin MAX
+            // AppLovin MAX internals & SDK init
+            "Lcom/applovin/sdk/AppLovinSdk;" to setOf("initialize"),
+            "Lcom/applovin/impl/mediation/MediationServiceImpl;" to setOf(
+                "loadAd",
+                "loadThirdPartyMediatedAd",
+                "showFullscreenAd",
+            ),
+            "Lcom/applovin/impl/mediation/ads/MaxFullscreenAdImpl;" to setOf("loadAd", "showAd"),
             "Lcom/applovin/mediation/ads/MaxInterstitialAd;" to setOf("showAd", "loadAd"),
             "Lcom/applovin/mediation/ads/MaxAppOpenAd;" to setOf("showAd", "loadAd"),
             "Lcom/applovin/mediation/ads/MaxRewardedAd;" to setOf("showAd", "loadAd"),
             "Lcom/applovin/mediation/ads/MaxAdView;" to setOf("loadAd", "startAutoRefresh"),
+            // Hungry Studio direct ad adapters
+            "Lcom/applovin/mediation/adapters/ALHungryAdsMediationAdapter;" to setOf(
+                "initialize",
+                "loadAdViewAd",
+                "loadInterstitialAd",
+                "loadRewardedAd",
+                "showInterstitialAd",
+                "showRewardedAd",
+            ),
+            "Lcom/applovin/mediation/adapters/HungryExchangeMediationAdapter;" to setOf(
+                "initialize",
+                "loadAdViewAd",
+                "loadInterstitialAd",
+                "loadRewardedAd",
+                "showInterstitialAd",
+                "showRewardedAd",
+            ),
             // Google AdMob & Ad Manager
+            "Lcom/google/android/gms/ads/MobileAds;" to setOf("initialize"),
             "Lcom/google/android/gms/ads/interstitial/InterstitialAd;" to setOf("load", "show"),
             "Lcom/google/android/gms/ads/admanager/AdManagerInterstitialAd;" to setOf("load", "show"),
             "Lcom/google/android/gms/ads/admanager/AdManagerAdView;" to setOf("loadAd"),
@@ -198,24 +254,18 @@ val blockBlastRemoveAdsPatch = patch(
             "Lsg/bigo/ads/api/SplashAd;" to setOf("show", "showInAdContainer"),
         )
 
-        val falseStubs = mapOf(
-            "Lcom/applovin/mediation/ads/MaxInterstitialAd;" to setOf("isReady"),
-            "Lcom/applovin/mediation/ads/MaxAppOpenAd;" to setOf("isReady"),
-            "Lcom/applovin/mediation/ads/MaxRewardedAd;" to setOf("isReady"),
-            "Lcom/inmobi/ads/InMobiInterstitial;" to setOf("isReady"),
-            "Lcom/ironsource/mediationsdk/IronSource;" to setOf(
-                "isInterstitialReady",
-                "isRewardedVideoAvailable",
-            ),
-            "Lcom/vungle/ads/BaseAd;" to setOf("canPlayAd"),
-        )
-
         var patchedCount = 0
-        for ((classType, methodNames) in voidStubs) {
+        for ((classType, methodNames) in trueStubs) {
             val mutableClass = mutableClassDefByOrNull(classType) ?: continue
             for (method in mutableClass.methods) {
-                if (method.returnType == "V" && method.name in methodNames && method.implementation != null) {
-                    method.addInstructions(0, "return-void")
+                if (method.returnType == "Z" && method.name in methodNames && method.implementation != null) {
+                    method.addInstructions(
+                        0,
+                        """
+                            const/4 v0, 0x1
+                            return v0
+                        """.trimIndent(),
+                    )
                     patchedCount++
                 }
             }
@@ -231,6 +281,15 @@ val blockBlastRemoveAdsPatch = patch(
                             return v0
                         """.trimIndent(),
                     )
+                    patchedCount++
+                }
+            }
+        }
+        for ((classType, methodNames) in voidStubs) {
+            val mutableClass = mutableClassDefByOrNull(classType) ?: continue
+            for (method in mutableClass.methods) {
+                if (method.returnType == "V" && method.name in methodNames && method.implementation != null) {
+                    method.addInstructions(0, "return-void")
                     patchedCount++
                 }
             }

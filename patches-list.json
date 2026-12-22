@@ -1982,7 +1982,7 @@
     },
     {
       "name": "Remove ads",
-      "description": "Blocks all ads (interstitial, banner, app-open, rewarded, native) across all bundled ad SDKs in Block Blast!.",
+      "description": "Blocks all ads via Hungry Studio's StartUp2Trace kill-switch, AppLovin MAX internals, Hungry Ads adapters, and all bundled ad SDKs.",
       "default": true,
       "category": null,
       "compatiblePackages": [
