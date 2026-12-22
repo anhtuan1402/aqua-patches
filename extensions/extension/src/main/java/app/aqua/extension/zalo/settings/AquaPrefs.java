@@ -73,7 +73,7 @@ public final class AquaPrefs {
     public static final boolean DEFAULT_HIDE_TIMELINE_TAB = false;
     public static final boolean DEFAULT_DISABLE_UPDATE_POPUPS = true;
     public static final boolean DEFAULT_CHECK_PATCH_UPDATES = true;
-    public static final boolean DEFAULT_UNLOCK_ZCLOUD = true;
+    public static final boolean DEFAULT_UNLOCK_ZCLOUD = false;
     public static final boolean DEFAULT_UNLOCK_ZSTYLE = true;
     public static final boolean DEFAULT_FOLDABLE_TWO_COLUMN = true;
     public static final boolean DEFAULT_FOLDABLE_TWO_COLUMN_LANDSCAPE = false;

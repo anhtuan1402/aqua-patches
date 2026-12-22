@@ -29,8 +29,8 @@ private object ZCloudPlanPrefFingerprint : Fingerprint(
 @Suppress("unused")
 val unlockZCloudPatch = patch(
     name = "Unlock ZCloud",
-    description = "Unlock ZCloud features. Does not increase My Documents capacity (server side checks).",
-    default = true,
+    description = "Unlock ZCloud features. Does not increase My Documents capacity (server side checks). Turning this on may hide Google Drive backup.",
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_ZALO)
 
