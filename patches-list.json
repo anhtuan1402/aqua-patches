@@ -1982,7 +1982,7 @@
     },
     {
       "name": "Remove ads",
-      "description": "Blocks banner, interstitial, and app-open ads in Block Blast! while keeping rewarded ads available.",
+      "description": "Blocks all ads (interstitial, banner, app-open, rewarded, native) across all bundled ad SDKs in Block Blast!.",
       "default": true,
       "category": null,
       "compatiblePackages": [

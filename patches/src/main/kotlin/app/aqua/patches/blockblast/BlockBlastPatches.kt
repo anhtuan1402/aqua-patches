@@ -139,26 +139,75 @@ val blockBlastUnlockVipPatch = patch(
 }
 
 /**
- * Disables banner, interstitial, and app-open ad loading/showing across Block Blast!'s bundled
- * ad SDKs (AppLovin MAX, Google AdMob, IronSource) while leaving rewarded ads intact for revives.
+ * Disables ALL ads (banner, interstitial, app-open, rewarded, native) across every bundled ad SDK
+ * in Block Blast! (AppLovin MAX, Google AdMob/AdManager, ByteDance Pangle, Unity Ads, IronSource,
+ * InMobi, Vungle/Liftoff, Meta Audience Network, Bigo Ads).
  */
 @Suppress("unused")
 val blockBlastRemoveAdsPatch = patch(
     name = "Remove ads",
-    description = "Blocks banner, interstitial, and app-open ads in Block Blast! while keeping rewarded ads available.",
+    description = "Blocks all ads (interstitial, banner, app-open, rewarded, native) across all bundled ad SDKs in Block Blast!.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_BLOCK_BLAST)
 
     execute {
         val voidStubs = mapOf(
+            // AppLovin MAX
             "Lcom/applovin/mediation/ads/MaxInterstitialAd;" to setOf("showAd", "loadAd"),
             "Lcom/applovin/mediation/ads/MaxAppOpenAd;" to setOf("showAd", "loadAd"),
+            "Lcom/applovin/mediation/ads/MaxRewardedAd;" to setOf("showAd", "loadAd"),
             "Lcom/applovin/mediation/ads/MaxAdView;" to setOf("loadAd", "startAutoRefresh"),
-            "Lcom/google/android/gms/ads/interstitial/InterstitialAd;" to setOf("load"),
-            "Lcom/google/android/gms/ads/appopen/AppOpenAd;" to setOf("load"),
+            // Google AdMob & Ad Manager
+            "Lcom/google/android/gms/ads/interstitial/InterstitialAd;" to setOf("load", "show"),
+            "Lcom/google/android/gms/ads/admanager/AdManagerInterstitialAd;" to setOf("load", "show"),
+            "Lcom/google/android/gms/ads/admanager/AdManagerAdView;" to setOf("loadAd"),
+            "Lcom/google/android/gms/ads/appopen/AppOpenAd;" to setOf("load", "show"),
+            "Lcom/google/android/gms/ads/rewarded/RewardedAd;" to setOf("load", "show"),
+            "Lcom/google/android/gms/ads/rewardedinterstitial/RewardedInterstitialAd;" to setOf("load", "show"),
             "Lcom/google/android/gms/ads/BaseAdView;" to setOf("loadAd"),
-            "Lcom/ironsource/mediationsdk/IronSource;" to setOf("showInterstitial", "loadInterstitial"),
+            // ByteDance Pangle (TikTok Ads)
+            "Lcom/bytedance/sdk/openadsdk/api/interstitial/PAGInterstitialAd;" to setOf("loadAd", "show"),
+            "Lcom/bytedance/sdk/openadsdk/api/open/PAGAppOpenAd;" to setOf("loadAd", "show"),
+            "Lcom/bytedance/sdk/openadsdk/api/reward/PAGRewardedAd;" to setOf("loadAd", "show"),
+            // Unity Ads
+            "Lcom/unity3d/ads/UnityAds;" to setOf("load", "show"),
+            // IronSource
+            "Lcom/ironsource/mediationsdk/IronSource;" to setOf(
+                "showInterstitial",
+                "loadInterstitial",
+                "showRewardedVideo",
+                "loadRewardedVideo",
+            ),
+            // InMobi
+            "Lcom/inmobi/ads/InMobiInterstitial;" to setOf("load", "loadAdUnit", "show"),
+            "Lcom/inmobi/ads/InMobiBanner;" to setOf("load"),
+            // Vungle / Liftoff
+            "Lcom/vungle/ads/BaseFullscreenAd;" to setOf("load", "play"),
+            "Lcom/vungle/ads/VungleBannerView;" to setOf("load"),
+            "Lcom/vungle/ads/BannerAd;" to setOf("load"),
+            // Meta / Facebook Audience Network
+            "Lcom/facebook/ads/AdView;" to setOf("loadAd"),
+            "Lcom/facebook/ads/InterstitialAd;" to setOf("loadAd", "show"),
+            "Lcom/facebook/ads/RewardedVideoAd;" to setOf("loadAd", "show"),
+            "Lcom/facebook/ads/RewardedInterstitialAd;" to setOf("loadAd", "show"),
+            "Lcom/facebook/ads/NativeAdBase;" to setOf("loadAd", "downloadMedia"),
+            "Lcom/facebook/ads/NativeAdsManager;" to setOf("loadAds"),
+            // Bigo Ads
+            "Lsg/bigo/ads/api/InterstitialAd;" to setOf("show"),
+            "Lsg/bigo/ads/api/SplashAd;" to setOf("show", "showInAdContainer"),
+        )
+
+        val falseStubs = mapOf(
+            "Lcom/applovin/mediation/ads/MaxInterstitialAd;" to setOf("isReady"),
+            "Lcom/applovin/mediation/ads/MaxAppOpenAd;" to setOf("isReady"),
+            "Lcom/applovin/mediation/ads/MaxRewardedAd;" to setOf("isReady"),
+            "Lcom/inmobi/ads/InMobiInterstitial;" to setOf("isReady"),
+            "Lcom/ironsource/mediationsdk/IronSource;" to setOf(
+                "isInterstitialReady",
+                "isRewardedVideoAvailable",
+            ),
+            "Lcom/vungle/ads/BaseAd;" to setOf("canPlayAd"),
         )
 
         var patchedCount = 0
@@ -167,6 +216,21 @@ val blockBlastRemoveAdsPatch = patch(
             for (method in mutableClass.methods) {
                 if (method.returnType == "V" && method.name in methodNames && method.implementation != null) {
                     method.addInstructions(0, "return-void")
+                    patchedCount++
+                }
+            }
+        }
+        for ((classType, methodNames) in falseStubs) {
+            val mutableClass = mutableClassDefByOrNull(classType) ?: continue
+            for (method in mutableClass.methods) {
+                if (method.returnType == "Z" && method.name in methodNames && method.implementation != null) {
+                    method.addInstructions(
+                        0,
+                        """
+                            const/4 v0, 0x0
+                            return v0
+                        """.trimIndent(),
+                    )
                     patchedCount++
                 }
             }
