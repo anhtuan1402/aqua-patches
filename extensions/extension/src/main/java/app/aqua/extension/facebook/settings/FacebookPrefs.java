@@ -42,6 +42,7 @@ public final class FacebookPrefs {
     /** Real-time GPU refractive Liquid Glass (AGSL on Android 13+, frosted fallback on older). */
     public static final int GLASS_STYLE_LIQUID = 1;
     public static final String CHECK_PATCH_UPDATES = "check_patch_updates";
+    public static final String APP_ICON_ALIAS = "app_icon_alias";
     public static final String LAST_UPDATE_CHECK_TS = "last_update_check_ts";
     public static final String IGNORED_UPDATE_VERSION = "ignored_update_version";
 
@@ -62,7 +63,7 @@ public final class FacebookPrefs {
     public static final boolean DEFAULT_ANONYMOUS_STORY_VIEW = true;
     public static final boolean DEFAULT_STORY_HOLD = false;
     public static final boolean DEFAULT_DISABLE_AUTO_REFRESH = true;
-    public static final boolean DEFAULT_MEDIA_DOWNLOADER = true;
+    public static final boolean DEFAULT_MEDIA_DOWNLOADER = false;
     public static final boolean DEFAULT_ALLOW_SCREENSHOTS = true;
     public static final boolean DEFAULT_LIQUID_GLASS_NAV = true;
     public static final int DEFAULT_LIQUID_GLASS_STYLE = GLASS_STYLE_CLASSIC;

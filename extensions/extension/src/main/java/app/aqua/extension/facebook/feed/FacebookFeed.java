@@ -32,12 +32,29 @@ public final class FacebookFeed {
 
     private FacebookFeed() { }
 
+    /** Returns true when the user has enabled hiding Facebook ads. */
+    public static boolean shouldHideAds() {
+        return FacebookPrefs.bool(FacebookPrefs.HIDE_FEED_ADS, FacebookPrefs.DEFAULT_HIDE_FEED_ADS);
+    }
+
     /**
-     * Hooked at the start of LX/01t0;->addNewEdgeToCollection(..., GraphQLFeedUnitEdge, ...).
+     * Hooked from {@code GraphQLFeedUnitEdge.aquaHidesEdge} at the entry of Facebook's
+     * {@code addNewEdgeToCollection} (or its outlined 583+ body method).
+     */
+    public static boolean shouldDropFeedEdge(Object categoryObj, Object unit) {
+        return shouldDropInternal(categoryObj, unit, null);
+    }
+
+    /**
+     * Legacy entry point taking a {@code GraphQLFeedUnitEdge} directly.
      * Returns true to drop the edge before it enters the feed.
      */
     public static boolean shouldDropFeedEdge(Object feedUnitEdge) {
         if (feedUnitEdge == null) return false;
+        return shouldDropInternal(null, null, feedUnitEdge);
+    }
+
+    private static boolean shouldDropInternal(Object categoryObj, Object unitObj, Object feedUnitEdge) {
         boolean hideAds = FacebookPrefs.bool(FacebookPrefs.HIDE_FEED_ADS, FacebookPrefs.DEFAULT_HIDE_FEED_ADS);
         boolean hideSuggestions = FacebookPrefs.bool(
             FacebookPrefs.HIDE_SUGGESTIONS,
@@ -55,7 +72,9 @@ public final class FacebookFeed {
         if (!hideAds && !hideSuggestions && !hideFeedReels && !hideFeedStories && !focusMode) return false;
 
         try {
-            String category = extractCategory(feedUnitEdge);
+            String category = categoryObj != null
+                ? extractCategoryValue(categoryObj)
+                : (feedUnitEdge != null ? extractCategory(feedUnitEdge) : null);
             if (category != null) {
                 String upper = category.toUpperCase(Locale.US);
                 if (hideAds && isAdCategory(upper)) {
@@ -83,7 +102,9 @@ public final class FacebookFeed {
                 return true;
             }
 
-            Object unit = extractFeedUnit(feedUnitEdge);
+            Object unit = unitObj != null
+                ? unitObj
+                : (feedUnitEdge != null ? extractFeedUnit(feedUnitEdge) : null);
             if (unit != null) {
                 if (hideAds && isSponsoredObject(unit)) {
                     return true;
@@ -292,7 +313,18 @@ public final class FacebookFeed {
             }
             if (m == null) return null;
             Object cat = m.invoke(edge);
-            if (cat == null) return null;
+            return cat != null ? extractCategoryValue(cat) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String extractCategoryValue(Object cat) {
+        if (cat == null) return null;
+        try {
+            if (cat instanceof Enum<?>) {
+                return ((Enum<?>) cat).name();
+            }
             Field f = categoryServerValueField;
             if (f == null || !f.getDeclaringClass().isInstance(cat)) {
                 try {
@@ -315,7 +347,7 @@ public final class FacebookFeed {
             }
             return cat.toString();
         } catch (Throwable ignored) {
-            return null;
+            return cat.toString();
         }
     }
 

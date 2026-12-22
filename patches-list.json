@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.22.0",
+  "version": "1.22.1",
   "patches": [
     {
       "name": "60s video recording",
@@ -853,7 +853,7 @@
     },
     {
       "name": "Hide Facebook ads, suggestions & Reels",
-      "description": "Filters Sponsored posts, Multi-Ads, People You May Know, Suggested Pages, Feed Reels/Stories, and provides Friends-only Focus Mode in Aqua Settings.",
+      "description": "Filters Sponsored posts (including outlined 583+ batch feed funnel), Reels/Watch video ad pools, Multi-Ads, People You May Know, Suggested Pages, Feed Reels/Stories, and provides Friends-only Focus Mode in Aqua Settings.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -1424,6 +1424,42 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Keep custom Facebook app icon",
+      "description": "Prevents Facebook's component manager from resetting a custom launcher icon alias back to the default icon.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.facebook.katana",
+          "name": "Facebook",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#0866FF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": {
+                "ARM64_V8A": 708024899
+              },
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (480dpi, arm64-v8a)"
+            },
+            {
+              "version": "590.0.0.3.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+"
             }
           ]
         }
