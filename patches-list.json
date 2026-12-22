@@ -1981,6 +1981,40 @@
       "options": []
     },
     {
+      "name": "Remove ads",
+      "description": "Blocks banner, interstitial, and app-open ads in Block Blast! while keeping rewarded ads available.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.block.juggle",
+          "name": "Block Blast!",
+          "description": null,
+          "apkFileType": "XAPK",
+          "appIconColor": "#4CAF50",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "11.2.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 25,
+              "description": "Android 7.1+ (XAPK)"
+            },
+            {
+              "version": "10.4.5",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 25,
+              "description": "Android 7.1+ (XAPK)"
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Remove share watermarks",
       "description": "Removes the Locket watermark from shared photos and videos (configurable in Aqua Settings).",
       "default": true,
@@ -2089,6 +2123,40 @@
               "isExperimental": false,
               "minSdk": 27,
               "description": "Android 8.1+ (universal)"
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Unlock VIP",
+      "description": "Grants permanent VIP (ad-free subscription) status in Block Blast!.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.block.juggle",
+          "name": "Block Blast!",
+          "description": null,
+          "apkFileType": "XAPK",
+          "appIconColor": "#4CAF50",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "11.2.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 25,
+              "description": "Android 7.1+ (XAPK)"
+            },
+            {
+              "version": "10.4.5",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 25,
+              "description": "Android 7.1+ (XAPK)"
             }
           ]
         }
