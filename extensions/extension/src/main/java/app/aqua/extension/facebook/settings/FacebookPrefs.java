@@ -32,6 +32,8 @@ public final class FacebookPrefs {
     public static final String LIQUID_GLASS_NAV = "liquid_glass_nav";
     public static final String LIQUID_GLASS_STYLE = "liquid_glass_style";
     public static final String LIQUID_GLASS_TRANSPARENCY = "liquid_glass_transparency";
+    public static final String LIQUID_GLASS_WIDTH_PCT = "liquid_glass_width_pct";
+    public static final String LIQUID_GLASS_HEIGHT_DP = "liquid_glass_height_dp";
     public static final String BOTTOM_NAV_BAR = "bottom_nav_bar";
     public static final String HIDE_TAB_BAR_ON_SCROLL = "hide_tab_bar_on_scroll";
 
@@ -66,6 +68,10 @@ public final class FacebookPrefs {
     public static final int DEFAULT_LIQUID_GLASS_STYLE = GLASS_STYLE_CLASSIC;
     /** Default Liquid Glass transparency percent (0 = most frosted, 100 = clearest). */
     public static final int DEFAULT_LIQUID_GLASS_TRANSPARENCY = 85;
+    /** Default FloatingView width scale percent (100 = standard). */
+    public static final int DEFAULT_LIQUID_GLASS_WIDTH_PCT = 100;
+    /** Default FloatingView height in dp (54dp = standard). */
+    public static final int DEFAULT_LIQUID_GLASS_HEIGHT_DP = 54;
     public static final boolean DEFAULT_BOTTOM_NAV_BAR = true;
     public static final boolean DEFAULT_HIDE_TAB_BAR_ON_SCROLL = true;
     public static final boolean DEFAULT_CHECK_PATCH_UPDATES = true;

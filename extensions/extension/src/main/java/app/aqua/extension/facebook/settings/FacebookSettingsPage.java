@@ -884,8 +884,125 @@ public final class FacebookSettingsPage {
             @Override public void onStopTrackingTouch(SeekBar seekBar) { }
         });
 
+        addSizeSlider(
+            container, activity, dark,
+            vi ? "Chiều dài thanh nổi" : "Floating bar width",
+            75, 120,
+            FacebookLiquidGlassNavBar.glassWidthPercent(activity),
+            "%",
+            val -> {
+                FacebookLiquidGlassNavBar.setGlassWidthPercent(activity, val);
+                ViewGroup.LayoutParams plp = previewPill.getLayoutParams();
+                if (plp != null) {
+                    plp.width = Math.round(FacebookUi.dp(activity, 240) * (val / 100f));
+                    previewPill.setLayoutParams(plp);
+                }
+            }
+        );
+
+        addSizeSlider(
+            container, activity, dark,
+            vi ? "Chiều cao thanh nổi" : "Floating bar height",
+            42, 68,
+            FacebookLiquidGlassNavBar.glassHeightDp(activity),
+            "dp",
+            val -> {
+                FacebookLiquidGlassNavBar.setGlassHeightDp(activity, val);
+                ViewGroup.LayoutParams plp = previewPill.getLayoutParams();
+                if (plp != null) {
+                    plp.height = FacebookUi.dp(activity, val);
+                    previewPill.setLayoutParams(plp);
+                }
+            }
+        );
+
+        // Apply initial preview dimensions
+        ViewGroup.LayoutParams initPlp = previewPill.getLayoutParams();
+        if (initPlp != null) {
+            initPlp.width = Math.round(
+                FacebookUi.dp(activity, 240) * (FacebookLiquidGlassNavBar.glassWidthPercent(activity) / 100f)
+            );
+            initPlp.height = FacebookUi.dp(activity, FacebookLiquidGlassNavBar.glassHeightDp(activity));
+            previewPill.setLayoutParams(initPlp);
+        }
+
         card.addView(container);
         applyPreview.run();
         return applyPreview;
+    }
+
+    private interface IntCallback {
+        void onChanged(int value);
+    }
+
+    private static void addSizeSlider(
+        LinearLayout container,
+        Activity activity,
+        boolean dark,
+        String title,
+        int min,
+        int max,
+        int initialValue,
+        String unit,
+        IntCallback onChanged
+    ) {
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        hLp.topMargin = FacebookUi.dp(activity, 12);
+
+        TextView titleView = FacebookUi.label(
+            activity,
+            title,
+            14f,
+            dark ? 0xFFE4E6EB : 0xFF050505,
+            false
+        );
+        header.addView(titleView, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ));
+
+        TextView valueLabel = FacebookUi.label(
+            activity,
+            initialValue + unit,
+            13.5f,
+            FacebookUi.accent(dark),
+            true
+        );
+        header.addView(valueLabel);
+        container.addView(header, hLp);
+
+        SeekBar seekBar = new SeekBar(activity);
+        seekBar.setMax(max - min);
+        seekBar.setProgress(Math.max(0, Math.min(max - min, initialValue - min)));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            ColorStateList accentList = ColorStateList.valueOf(FacebookUi.accent(dark));
+            seekBar.setThumbTintList(accentList);
+            seekBar.setProgressTintList(accentList);
+        }
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        sLp.topMargin = FacebookUi.dp(activity, 4);
+        container.addView(seekBar, sLp);
+
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                int val = min + progress;
+                valueLabel.setText(val + unit);
+                if (fromUser && onChanged != null) {
+                    onChanged.onChanged(val);
+                }
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar sb) { }
+            @Override public void onStopTrackingTouch(SeekBar sb) { }
+        });
     }
 }
