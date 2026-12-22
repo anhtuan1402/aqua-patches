@@ -7,6 +7,8 @@ import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.mutableClassDefByOrNull
 import app.morphe.patcher.patch.patch
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -38,34 +40,74 @@ private fun Method.findSpStoreBoolSetter(): MethodReference? =
             it.parameterTypes.map(CharSequence::toString) == listOf("Z")
     }
 
+private fun Method.localRegCount(): Int {
+    val paramRegs = (if (AccessFlags.STATIC.isSet(accessFlags)) 0 else 1) +
+        parameterTypes.sumOf { if (it.toString() == "J" || it.toString() == "D") 2 else 1 }
+    return (implementation?.registerCount ?: paramRegs) - paramRegs
+}
+
+private fun findMutableMethod(target: Pair<String, Method>?) = target?.let { (type, m) ->
+    mutableClassDefBy(type).methods.firstOrNull {
+        it.name == m.name &&
+            it.returnType == m.returnType &&
+            it.parameterTypes.map(CharSequence::toString) == m.parameterTypes.map(CharSequence::toString)
+    }
+}
+
 /**
  * Unlocks permanent VIP (ad-free subscription) status in Block Blast!.
  *
- * Adapted from rushiforai/morphe-patches with dynamic bytecode fingerprinting so it works on
- * both 10.4.5 (`wf.*`, `SPStore.N(Z)`) and 11.2.2 (`rg.*`, `SPStore.L(Z)`).
+ * Handles both 10.4.5 (`wf.*`, `SPStore.N(Z)`) and 11.2.2 (`rg.*`, `SPStore.L(Z)`), including:
+ * - Intercepting `QuerySubStateRequest.query` (`rg/g.n`) BEFORE it makes a failing `/user/subscription`
+ *   network call that would otherwise overwrite `SPStore.<setVip>(false)`.
+ * - Enabling VIP + `JsCallJava.notifySubStateUpdate()` immediately on app startup (`initADConfig`).
+ * - Forcing `"isVip": true` in `PayUtils` subscription JSON (`sg/e.s`).
+ * - Patching `notifySubStateUpdate` hub (`rg/j.e`), response parser (`rg/g.o`), and purchase verify (`rg/m.q`).
  */
 @Suppress("unused")
 val blockBlastUnlockVipPatch = patch(
     name = "Unlock VIP",
-    description = "Grants permanent VIP (ad-free subscription) status in Block Blast!.",
+    description = "Grants permanent VIP (ad-free subscription) status on startup and blocks server VIP resets in Block Blast!.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_BLOCK_BLAST)
 
     execute {
         var serverParserTarget: Pair<String, Method>? = null
+        var serverQueryTarget: Pair<String, Method>? = null
         var notifyHubTarget: Pair<String, Method>? = null
         var purchaseHandlerTarget: Pair<String, Method>? = null
+        var payUtilsJsonTarget: Pair<String, Method>? = null
+        var startupInitTarget: Pair<String, Method>? = null
         var setVipMethodRef: MethodReference? = null
 
         classDefForEach { classDef ->
             for (method in classDef.methods) {
                 if (method.implementation == null) continue
+                val strings = method.stringLiterals()
+                val params = method.parameterTypes.map(CharSequence::toString)
+
+                if (method.returnType == "V" &&
+                    params.isEmpty() &&
+                    "org/cocos2dx/javascript/arch/ArcAppActivityManager" in strings &&
+                    "initADConfig" in strings &&
+                    method.localRegCount() >= 2
+                ) {
+                    startupInitTarget = classDef.type to method
+                }
+
+                if (method.returnType == "V" &&
+                    params == listOf("Lorg/json/JSONObject;") &&
+                    "isVip" in strings &&
+                    "expire_in_seconds" in strings &&
+                    "expire_time" in strings &&
+                    method.localRegCount() >= 2
+                ) {
+                    payUtilsJsonTarget = classDef.type to method
+                }
+
                 val calls = method.calledMethodRefs()
                 if (calls.none { it.toString() == SP_STORE_SINGLETON }) continue
-
-                val params = method.parameterTypes.map(CharSequence::toString)
-                val strings = method.stringLiterals()
 
                 if (method.returnType == "I" &&
                     "expire_in_seconds" in strings &&
@@ -76,6 +118,15 @@ val blockBlastUnlockVipPatch = patch(
                     if (setter != null) {
                         serverParserTarget = classDef.type to method
                         setVipMethodRef = setter
+                    }
+                } else if (method.returnType == "Lorg/json/JSONObject;" &&
+                    "query_sub_state" in strings &&
+                    "code" in strings
+                ) {
+                    val setter = method.findSpStoreBoolSetter()
+                    if (setter != null) {
+                        serverQueryTarget = classDef.type to method
+                        if (setVipMethodRef == null) setVipMethodRef = setter
                     }
                 } else if (method.returnType == "V" &&
                     params == listOf("Ljava/lang/String;") &&
@@ -99,28 +150,23 @@ val blockBlastUnlockVipPatch = patch(
         val setVipSig = setVipMethodRef?.toString()
             ?: throw PatchException("Block Blast Unlock VIP: could not find SPStore boolean VIP setter")
 
-        val setVipAndNotify = """
+        val setVipOnly = """
             invoke-static {}, $SP_STORE_SINGLETON
             move-result-object v0
             const/4 v1, 0x1
             invoke-virtual {v0, v1}, $setVipSig
             invoke-static {}, $NOTIFY_SUB_STATE
-            return-void
         """.trimIndent()
 
-        fun findMutable(target: Pair<String, Method>?) = target?.let { (type, m) ->
-            mutableClassDefBy(type).methods.first {
-                it.name == m.name &&
-                    it.returnType == m.returnType &&
-                    it.parameterTypes.map(CharSequence::toString) == m.parameterTypes.map(CharSequence::toString)
-            }
-        }
+        val setVipAndReturn = "$setVipOnly\nreturn-void"
 
-        val notifyHub = findMutable(notifyHubTarget)
+        // 1. Subscription notify hub (rg/j.e)
+        val notifyHub = findMutableMethod(notifyHubTarget)
             ?: throw PatchException("Block Blast Unlock VIP: could not find notifySubStateUpdate hub")
-        notifyHub.addInstructions(0, setVipAndNotify)
+        notifyHub.addInstructions(0, setVipAndReturn)
 
-        val serverParser = findMutable(serverParserTarget)
+        // 2. Server subscription response parser (rg/g.o)
+        val serverParser = findMutableMethod(serverParserTarget)
             ?: throw PatchException("Block Blast Unlock VIP: could not find subscription response parser")
         serverParser.addInstructions(
             0,
@@ -134,27 +180,205 @@ val blockBlastUnlockVipPatch = patch(
             """.trimIndent(),
         )
 
-        findMutable(purchaseHandlerTarget)?.addInstructions(0, setVipAndNotify)
+        // 3. Server subscription network query (rg/g.n) — intercept BEFORE network error resets SPStore.L(false)!
+        findMutableMethod(serverQueryTarget)?.let { queryMethod ->
+            val cbType = queryMethod.parameterTypes.getOrNull(1)?.toString()
+            val hasCallbackInt = cbType != null &&
+                queryMethod.calledMethodRefs().any {
+                    it.definingClass == cbType &&
+                        it.name == "b" &&
+                        it.returnType == "V" &&
+                        it.parameterTypes.map(CharSequence::toString) == listOf("I")
+                }
+            if (!AccessFlags.STATIC.isSet(queryMethod.accessFlags) &&
+                queryMethod.localRegCount() >= 2 &&
+                hasCallbackInt
+            ) {
+                queryMethod.addInstructions(
+                    0,
+                    """
+                        invoke-static {}, $SP_STORE_SINGLETON
+                        move-result-object v0
+                        const/4 v1, 0x1
+                        invoke-virtual {v0, v1}, $setVipSig
+                        if-eqz p2, :skip_cb
+                        const/4 v0, 0x0
+                        invoke-interface {p2, v0}, $cbType->b(I)V
+                        :skip_cb
+                        invoke-static {}, $NOTIFY_SUB_STATE
+                        const/4 v0, 0x0
+                        return-object v0
+                    """.trimIndent(),
+                )
+            } else if (queryMethod.localRegCount() >= 2) {
+                queryMethod.addInstructions(
+                    0,
+                    """
+                        $setVipOnly
+                        const/4 v0, 0x0
+                        return-object v0
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        // 4. Purchase handler fallback (rg/m.q)
+        findMutableMethod(purchaseHandlerTarget)?.addInstructions(0, setVipAndReturn)
+
+        // 5. App startup hook (ArcAppActivityManager.initADConfig) so VIP is active from second 0 (even offline)
+        findMutableMethod(startupInitTarget)?.addInstructions(0, setVipOnly)
+
+        // 6. PayUtils JSON builder (sg/e.s) — force "isVip": true before returning to JS
+        findMutableMethod(payUtilsJsonTarget)?.let { jsonMethod ->
+            val insns = jsonMethod.implementation?.instructions?.toList() ?: return@let
+            val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
+            for (retIdx in retIndices.asReversed()) {
+                jsonMethod.addInstructions(
+                    retIdx,
+                    """
+                        const-string v0, "isVip"
+                        const/4 v1, 0x1
+                        invoke-virtual {p0, v0, v1}, Lorg/json/JSONObject;->put(Ljava/lang/String;Z)Lorg/json/JSONObject;
+                    """.trimIndent(),
+                )
+            }
+        }
     }
 }
 
+private val INTERNAL_VOID_AD_TAGS = setOf(
+    "gameEndFillAd",
+    "loadOptSmallAdxRewardAd",
+    "showDirectAdInters",
+    "showDirectAdIntersImpl",
+    "showDirectRewardAd",
+    "showDirectRewardAdImpl",
+    "initClient2CloudDirectAdSDK",
+    "openBanner",
+    "initDirectAdSdkByChannelType",
+    "initDirectAdSdkByChannelTypeCore",
+    "initDirectAdSdkByChannelTypeOnAll",
+    "initDirectAllAdSdk",
+    "loadInsert",
+    "loadInter",
+    "showInter",
+    "loadReward",
+    "showReward",
+    "loadBanner",
+    "showBanner",
+    "initAdxAdSdk",
+    "loadAdxAdInsert",
+    "loadAdxAdReward",
+    "initMolocoAdSdk",
+    "loadMolocoInsert",
+    "loadMolocoReward",
+    "initDirectAdPreLoadInsert",
+    "initDirectAdPreLoadReward",
+)
+
+private val INTERNAL_FALSE_AD_TAGS = setOf(
+    "shouldRnInitAdSdk",
+    "parseCanInitDirectAdSdk",
+    "isAdReady",
+    "isReady",
+    "createDirectInsertAd",
+    "createDirectRewardAd",
+    "createDirectBannerAd",
+)
+
+private val INTERNAL_NULL_AD_TAGS = setOf(
+    "getMaxAdxInterReadyAd",
+    "getMaxAdxRewardReadyAd",
+    "getMaxPriceDirectAdAndNotifyBiddingResult",
+    "getMaxPriceDirectAdAndNotifyBiddingResultForAdmob",
+)
+
 /**
- * Disables ALL ads (banner, interstitial, app-open, rewarded, native) across every bundled ad SDK
- * and Hungry Studio's internal mediation kill-switch (`StartUp2Trace`), AppLovin MAX internals
- * (`MediationServiceImpl`, `MaxFullscreenAdImpl`), Hungry Ads adapters, AdMob, Pangle, Unity,
- * IronSource, InMobi, Vungle, Meta, and Bigo.
+ * Disables ALL ads in Block Blast! across:
+ * 1. Block Blast's in-house Direct Ad / ADX / React Native (`RNBundles/ad.bundle`) ad engine
+ *    (`ArcAppActivityManager.gameEndFillAd`, `shouldRnInitAdSdk`, `DirectAdAndMaxManager`,
+ *    `DirectAdAndAdmobManager`, `DirectAdChannelManager`, `AdxAdManager`, `HuDirectInsertAdManager`,
+ *    `HuDirectRewardAdManager`, `HuDirectBannerAdManager`, `MolocoAdManager`, `RctDirectAdSdkAdapter`,
+ *    `RctDirectAdHelper`), matched dynamically via embedded trace literals.
+ * 2. Hungry Studio's global adapter kill-switch (`Landroidx/startup/StartUp2Trace;`).
+ * 3. AppLovin MAX internals, Hungry Ads adapters, AdMob, Pangle, Unity, IronSource, InMobi,
+ *    Vungle, Meta Audience Network, Bigo, and Moloco.
  */
 @Suppress("unused")
 val blockBlastRemoveAdsPatch = patch(
     name = "Remove ads",
-    description = "Blocks all ads via Hungry Studio's StartUp2Trace kill-switch, AppLovin MAX internals, Hungry Ads adapters, and all bundled ad SDKs.",
+    description = "Blocks all ads across Block Blast!'s internal DirectAd/ADX/ReactNative engine, StartUp2Trace kill-switch, and all bundled ad SDKs.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_BLOCK_BLAST)
 
     execute {
+        var patchedCount = 0
+
+        // 1. Dynamically neutralize Block Blast's internal DirectAd / ADX / ReactNative ad managers
+        val internalVoidTargets = ArrayList<Pair<String, Method>>()
+        val internalFalseTargets = ArrayList<Pair<String, Method>>()
+        val internalNullTargets = ArrayList<Pair<String, Method>>()
+
+        classDefForEach { classDef ->
+            for (method in classDef.methods) {
+                val impl = method.implementation ?: continue
+                val strings = method.stringLiterals()
+                if (strings.isEmpty()) continue
+                val isBlockBlastClass = strings.any {
+                    it.startsWith("com/block/juggle/ad/") || it.startsWith("org/cocos2dx/javascript/")
+                }
+                if (!isBlockBlastClass) continue
+
+                when {
+                    method.returnType == "V" && strings.any { it in INTERNAL_VOID_AD_TAGS } -> {
+                        internalVoidTargets += classDef.type to method
+                    }
+                    method.returnType == "Z" && impl.registerCount >= 1 &&
+                        strings.any { it in INTERNAL_FALSE_AD_TAGS } -> {
+                        internalFalseTargets += classDef.type to method
+                    }
+                    method.returnType.startsWith("L") && impl.registerCount >= 1 &&
+                        strings.any { it in INTERNAL_NULL_AD_TAGS } -> {
+                        internalNullTargets += classDef.type to method
+                    }
+                }
+            }
+        }
+
+        for (target in internalVoidTargets) {
+            findMutableMethod(target)?.let {
+                it.addInstructions(0, "return-void")
+                patchedCount++
+            }
+        }
+        for (target in internalFalseTargets) {
+            findMutableMethod(target)?.let {
+                it.addInstructions(
+                    0,
+                    """
+                        const/4 v0, 0x0
+                        return v0
+                    """.trimIndent(),
+                )
+                patchedCount++
+            }
+        }
+        for (target in internalNullTargets) {
+            findMutableMethod(target)?.let {
+                it.addInstructions(
+                    0,
+                    """
+                        const/4 v0, 0x0
+                        return-object v0
+                    """.trimIndent(),
+                )
+                patchedCount++
+            }
+        }
+
+        // 2. Global StartUp2Trace kill-switch & third-party ad SDKs
         val trueStubs = mapOf(
-            // Global ad kill-switch referenced across classes2..13 in Block Blast!
             "Landroidx/startup/StartUp2Trace;" to setOf(
                 "stopAdmobADSLoad",
                 "stopAdmobCollectSignal",
@@ -196,7 +420,7 @@ val blockBlastRemoveAdsPatch = patch(
             "Lcom/applovin/mediation/ads/MaxAppOpenAd;" to setOf("showAd", "loadAd"),
             "Lcom/applovin/mediation/ads/MaxRewardedAd;" to setOf("showAd", "loadAd"),
             "Lcom/applovin/mediation/ads/MaxAdView;" to setOf("loadAd", "startAutoRefresh"),
-            // Hungry Studio direct ad adapters
+            // Hungry Studio direct ad adapters (MAX & AdMob custom events)
             "Lcom/applovin/mediation/adapters/ALHungryAdsMediationAdapter;" to setOf(
                 "initialize",
                 "loadAdViewAd",
@@ -212,6 +436,14 @@ val blockBlastRemoveAdsPatch = patch(
                 "loadRewardedAd",
                 "showInterstitialAd",
                 "showRewardedAd",
+            ),
+            "Lcom/google/ads/mediation/hungryads/AdmobCustomEventInterstitial;" to setOf(
+                "loadInterstitialAd",
+                "showAd",
+            ),
+            "Lcom/google/ads/mediation/hungryads/AdmobCustomEventRewarded;" to setOf(
+                "loadRewardedAd",
+                "showAd",
             ),
             // Google AdMob & Ad Manager
             "Lcom/google/android/gms/ads/MobileAds;" to setOf("initialize"),
@@ -252,13 +484,20 @@ val blockBlastRemoveAdsPatch = patch(
             // Bigo Ads
             "Lsg/bigo/ads/api/InterstitialAd;" to setOf("show"),
             "Lsg/bigo/ads/api/SplashAd;" to setOf("show", "showInAdContainer"),
+            // Moloco
+            "Lcom/moloco/sdk/internal/unity_bridge/MolocoUnityPlugin;" to setOf(
+                "initializeSdk",
+                "loadInterstitial",
+                "showInterstitial",
+            ),
         )
 
-        var patchedCount = 0
         for ((classType, methodNames) in trueStubs) {
             val mutableClass = mutableClassDefByOrNull(classType) ?: continue
             for (method in mutableClass.methods) {
-                if (method.returnType == "Z" && method.name in methodNames && method.implementation != null) {
+                if (method.returnType == "Z" && method.name in methodNames &&
+                    (method.implementation?.registerCount ?: 0) >= 1
+                ) {
                     method.addInstructions(
                         0,
                         """
@@ -273,7 +512,9 @@ val blockBlastRemoveAdsPatch = patch(
         for ((classType, methodNames) in falseStubs) {
             val mutableClass = mutableClassDefByOrNull(classType) ?: continue
             for (method in mutableClass.methods) {
-                if (method.returnType == "Z" && method.name in methodNames && method.implementation != null) {
+                if (method.returnType == "Z" && method.name in methodNames &&
+                    (method.implementation?.registerCount ?: 0) >= 1
+                ) {
                     method.addInstructions(
                         0,
                         """
@@ -294,6 +535,6 @@ val blockBlastRemoveAdsPatch = patch(
                 }
             }
         }
-        check(patchedCount > 0) { "Block Blast Remove ads: no ad SDK methods matched" }
+        check(patchedCount > 0) { "Block Blast Remove ads: no ad methods matched" }
     }
 }
