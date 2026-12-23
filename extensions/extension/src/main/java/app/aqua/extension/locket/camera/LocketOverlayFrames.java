@@ -211,6 +211,9 @@ public final class LocketOverlayFrames {
     public static String labelFor(String id) {
         if (!isActive(id)) return "Tắt";
         if (CUSTOM_ID.equals(id)) return "Idol riêng";
+        if (LocketElingoFrames.isElingoId(id)) {
+            return LocketElingoFrames.labelFor(LocketSettings.getAppContext(), id);
+        }
         FrameItem item = findById(id);
         return item != null ? item.label : "Tắt";
     }
@@ -295,6 +298,9 @@ public final class LocketOverlayFrames {
             }
         }
 
+        if (LocketElingoFrames.isElingoId(frameId)) {
+            return LocketElingoFrames.loadFullBitmap(ctx, frameId);
+        }
         Bitmap decoded = isDynamicFeature(frameId)
             ? renderDynamicFeatureBitmap(frameId, 1080)
             : decodeFrame(ctx, frameId, 1);

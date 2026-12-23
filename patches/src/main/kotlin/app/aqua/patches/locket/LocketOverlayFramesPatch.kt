@@ -56,7 +56,7 @@ private val OVERLAY_FRAME_FILES = listOf(
 @Suppress("unused")
 val locketOverlayFramesPatch = patch(
     name = "Live WebP frames & Photobooth",
-    description = "Adds live WebP camera frame overlays (Locket.vn, iOS, Idol, Mascots) and multi-shot Photobooth mode.",
+    description = "Adds live WebP camera frames (40 curated + 323 Elingo frames across 9 themes), 5 animated themes, offline beauty/makeup, and exact-cell Photobooth mode.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -72,6 +72,31 @@ val locketOverlayFramesPatch = patch(
             val stream = classLoader?.getResourceAsStream("locket/frames/$fileName")
                 ?: throw PatchException("Missing bundled WebP frame resource: locket/frames/$fileName")
             val dest = resourceFile("assets/aqua_frames/$fileName", copy = false)
+            dest.parentFile?.mkdirs()
+            stream.use { input ->
+                dest.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+        }
+
+        // Bundle the 323 Elingo WebP frames + frames.json index for 100% offline use
+        val elingoIndexBytes = classLoader?.getResourceAsStream("locket/elingo/frames.json")?.use { it.readBytes() }
+            ?: throw PatchException("Missing bundled Elingo index: locket/elingo/frames.json")
+        val indexDest = resourceFile("assets/aqua_elingo/frames.json", copy = false)
+        indexDest.parentFile?.mkdirs()
+        indexDest.writeBytes(elingoIndexBytes)
+
+        val indexText = String(elingoIndexBytes, Charsets.UTF_8)
+        val fileRegex = Regex("\"file\"\\s*:\\s*\"([^\"]+)\"")
+        val elingoFiles = fileRegex.findAll(indexText).map { it.groupValues[1] }.distinct().toList()
+        if (elingoFiles.isEmpty()) {
+            throw PatchException("Elingo frames.json contains no frame entries")
+        }
+        for (fileName in elingoFiles) {
+            val stream = classLoader.getResourceAsStream("locket/elingo/$fileName")
+                ?: throw PatchException("Missing bundled Elingo WebP frame: locket/elingo/$fileName")
+            val dest = resourceFile("assets/aqua_elingo/$fileName", copy = false)
             dest.parentFile?.mkdirs()
             stream.use { input ->
                 dest.outputStream().use { output ->
