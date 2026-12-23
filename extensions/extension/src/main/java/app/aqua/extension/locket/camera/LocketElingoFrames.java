@@ -26,26 +26,41 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Offline catalog & exact-cell Photobooth compositor for the 323 Elingo WebP frames
+ * On-demand cached catalog & exact-cell Photobooth compositor for the 323 Elingo WebP frames
  * across 9 Vietnamese categories (1-shot overlays + 2/3/4-shot WebP Photobooth frames).
+ *
+ * Metadata index (frames.json) is bundled locally (~53 KB), while individual WebP files are
+ * downloaded lazily from the repository's locket-frames branch only when opened/selected
+ * and cached permanently on device storage for offline reuse.
  */
 @SuppressWarnings("unused")
 public final class LocketElingoFrames {
 
     public static final String PREFIX = "elingo:";
     public static final String ASSET_DIR = "aqua_elingo";
+    private static final String CACHE_DIR_NAME = "aqua_elingo_cache";
     private static final String INDEX_FILE = "frames.json";
+
+    private static final String REMOTE_PRIMARY =
+        "https://cdn.jsdelivr.net/gh/anhtuan1402/aqua-patches@locket-frames/";
+    private static final String REMOTE_FALLBACK =
+        "https://raw.githubusercontent.com/anhtuan1402/aqua-patches/locket-frames/";
 
     public static final String[] CATEGORIES = {
         "Locket & tối giản",
@@ -84,7 +99,8 @@ public final class LocketElingoFrames {
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final ExecutorService IO_EXEC = Executors.newFixedThreadPool(2);
+    private static final ExecutorService IO_EXEC = Executors.newFixedThreadPool(4);
+    private static final ConcurrentHashMap<String, Object> FILE_LOCKS = new ConcurrentHashMap<>();
 
     private static final Object CATALOG_LOCK = new Object();
     private static volatile List<ElingoItem> cachedCatalog;
@@ -194,6 +210,100 @@ public final class LocketElingoFrames {
         return result;
     }
 
+    private static File cacheFileFor(Context ctx, String fileName) {
+        File dir = new File(ctx.getFilesDir(), CACHE_DIR_NAME);
+        return new File(dir, fileName);
+    }
+
+    /**
+     * Shared atomic downloader with per-file deduplication and jsDelivr -> raw.githubusercontent fallback.
+     * Must only be called on a background thread.
+     */
+    static boolean downloadToCache(File destFile, String relativeRemotePath) {
+        if (destFile == null || relativeRemotePath == null || relativeRemotePath.isEmpty()) {
+            return false;
+        }
+        if (destFile.isFile() && destFile.length() > 64) {
+            return true;
+        }
+        String lockKey = destFile.getAbsolutePath();
+        Object newLock = new Object();
+        Object existingLock = FILE_LOCKS.putIfAbsent(lockKey, newLock);
+        Object lock = existingLock != null ? existingLock : newLock;
+        synchronized (lock) {
+            if (destFile.isFile() && destFile.length() > 64) {
+                return true;
+            }
+            File parent = destFile.getParentFile();
+            if (parent != null && !parent.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                parent.mkdirs();
+            }
+            String[] urls = {
+                REMOTE_PRIMARY + relativeRemotePath,
+                REMOTE_FALLBACK + relativeRemotePath
+            };
+            for (String urlStr : urls) {
+                if (fetchUrlToFile(urlStr, destFile)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private static boolean fetchUrlToFile(String urlStr, File destFile) {
+        HttpURLConnection conn = null;
+        File tmpFile = new File(destFile.getAbsolutePath() + ".tmp");
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(9000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "AquaPatches/1.0");
+            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                return false;
+            }
+            try (InputStream is = conn.getInputStream();
+                 FileOutputStream fos = new FileOutputStream(tmpFile)) {
+                byte[] buf = new byte[8192];
+                int n;
+                int total = 0;
+                while ((n = is.read(buf)) > 0) {
+                    fos.write(buf, 0, n);
+                    total += n;
+                }
+                fos.flush();
+                if (total <= 64) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmpFile.delete();
+                    return false;
+                }
+            }
+            if (tmpFile.renameTo(destFile)) {
+                return true;
+            }
+            if (destFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                destFile.delete();
+            }
+            return tmpFile.renameTo(destFile);
+        } catch (Throwable ignored) {
+            if (tmpFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                tmpFile.delete();
+            }
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /**
+     * Loads full-resolution frame. On the UI thread this ONLY reads memory/disk cache
+     * (zero network I/O on main thread); on background threads (capture/Photobooth) it
+     * fetches on-demand from CDN and caches permanently on disk.
+     */
     public static Bitmap loadFullBitmap(Context ctx, String id) {
         if (ctx == null || !isElingoId(id)) return null;
         synchronized (FULL_LOCK) {
@@ -201,7 +311,8 @@ public final class LocketElingoFrames {
                 return cachedFullBitmap;
             }
         }
-        Bitmap bmp = decodeAsset(ctx, fileNameFromId(id), 1);
+        boolean allowNetwork = Looper.myLooper() != Looper.getMainLooper();
+        Bitmap bmp = decodeFrame(ctx, fileNameFromId(id), 1, allowNetwork);
         if (bmp != null) {
             synchronized (FULL_LOCK) {
                 cachedFullId = id;
@@ -209,6 +320,33 @@ public final class LocketElingoFrames {
             }
         }
         return bmp;
+    }
+
+    /**
+     * Downloads and caches a frame off the UI thread, then invokes onReady on the main thread.
+     */
+    public static void loadFullBitmapAsync(Context ctx, String id, Runnable onReady) {
+        if (ctx == null || !isElingoId(id)) return;
+        Context appCtx = ctx.getApplicationContext();
+        IO_EXEC.execute(() -> {
+            Bitmap bmp = loadFullBitmap(appCtx, id);
+            if (bmp != null && onReady != null) {
+                MAIN.post(onReady);
+            }
+        });
+    }
+
+    /**
+     * Prefetches a frame in the background (e.g. while user is taking Photobooth shots).
+     */
+    public static void prefetchAsync(Context ctx, String id) {
+        if (ctx == null || !isElingoId(id)) return;
+        Context appCtx = ctx.getApplicationContext();
+        String fileName = fileNameFromId(id);
+        IO_EXEC.execute(() -> {
+            File cacheFile = cacheFileFor(appCtx, fileName);
+            downloadToCache(cacheFile, "elingo/" + fileName);
+        });
     }
 
     public static void bindThumbnail(Context ctx, String id, ImageView target) {
@@ -223,7 +361,7 @@ public final class LocketElingoFrames {
         Context appCtx = ctx.getApplicationContext();
         String fileName = fileNameFromId(id);
         IO_EXEC.execute(() -> {
-            Bitmap bmp = decodeAsset(appCtx, fileName, 4);
+            Bitmap bmp = decodeFrame(appCtx, fileName, 4, true);
             if (bmp != null) {
                 THUMB_CACHE.put(id, bmp);
                 MAIN.post(() -> {
@@ -235,16 +373,37 @@ public final class LocketElingoFrames {
         });
     }
 
-    private static Bitmap decodeAsset(Context ctx, String fileName, int sampleSize) {
+    private static Bitmap decodeFrame(Context ctx, String fileName, int sampleSize, boolean allowNetwork) {
         if (ctx == null || fileName == null || fileName.isEmpty()) return null;
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = Math.max(1, sampleSize);
         opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        try (InputStream is = ctx.getAssets().open(ASSET_DIR + "/" + fileName)) {
-            return BitmapFactory.decodeStream(is, null, opts);
-        } catch (Throwable ignored) {
-            return null;
+
+        // 1. Permanent local disk cache
+        File cacheFile = cacheFileFor(ctx, fileName);
+        if (cacheFile.isFile() && cacheFile.length() > 64) {
+            try {
+                Bitmap bmp = BitmapFactory.decodeFile(cacheFile.getAbsolutePath(), opts);
+                if (bmp != null) return bmp;
+            } catch (Throwable ignored) {
+            }
         }
+
+        // 2. Fallback to bundled APK assets if present
+        try (InputStream is = ctx.getAssets().open(ASSET_DIR + "/" + fileName)) {
+            Bitmap bmp = BitmapFactory.decodeStream(is, null, opts);
+            if (bmp != null) return bmp;
+        } catch (Throwable ignored) {
+        }
+
+        // 3. On-demand download from locket-frames branch & permanent cache (background threads only)
+        if (allowNetwork && downloadToCache(cacheFile, "elingo/" + fileName)) {
+            try {
+                return BitmapFactory.decodeFile(cacheFile.getAbsolutePath(), opts);
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     /**

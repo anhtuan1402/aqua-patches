@@ -708,6 +708,8 @@ public final class LocketCameraHud {
         } else {
             iv.setVisibility(View.GONE);
             lastFrameOverlayState = null;
+            // Frame is not cached on device yet -> fetch asynchronously and refresh viewfinder
+            LocketOverlayFrames.loadFullBitmapAsync(activity, frameId, () -> refreshHud(activity));
         }
     }
 
@@ -1603,6 +1605,7 @@ public final class LocketCameraHud {
                         int shots = item.shotCount();
                         LocketSettings.setPhotoboothCount(shots);
                         LocketSettings.setString(LocketSettings.KEY_PHOTOBOOTH_FRAME_COLOR, item.id);
+                        LocketElingoFrames.prefetchAsync(activity, item.id);
                         parentDialog.dismiss();
                         refreshHud(activity);
                         LocketPhotobooth.startCaptureSession(activity, shots);

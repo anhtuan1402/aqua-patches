@@ -1940,12 +1940,24 @@ public final class LocketPhotobooth {
         LinearLayout frameRow = new LinearLayout(activity);
         frameRow.setOrientation(LinearLayout.HORIZONTAL);
 
+        final int[] recomposeGen = {0};
         Runnable recompose = () -> {
-            Bitmap next = composePhotobooth(shots);
-            Bitmap old = currentRef[0];
-            currentRef[0] = next;
-            preview.setImageBitmap(next);
-            if (old != null && !old.isRecycled()) old.recycle();
+            final int gen = ++recomposeGen[0];
+            new Thread(() -> {
+                Bitmap next = composePhotobooth(shots);
+                MAIN.post(() -> {
+                    if (!dialog.isShowing() || gen != recomposeGen[0]) {
+                        if (next != null && !next.isRecycled()) next.recycle();
+                        return;
+                    }
+                    if (next != null && !next.isRecycled()) {
+                        Bitmap old = currentRef[0];
+                        currentRef[0] = next;
+                        preview.setImageBitmap(next);
+                        if (old != null && !old.isRecycled()) old.recycle();
+                    }
+                });
+            }, "AquaPhotoboothRecompose").start();
         };
 
         layoutToggle.setOnClickListener(v -> {
