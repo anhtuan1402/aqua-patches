@@ -95,6 +95,15 @@ APKPURE_PAGES = {
     "com.block.juggle": "https://apkpure.com/block-blast/com.block.juggle",
 }
 
+APKCUBE_PAGES = {
+    "com.zing.zalo": "https://apkcube.com/zalo/com.zing.zalo",
+    "com.facebook.orca": "https://apkcube.com/messenger/com.facebook.orca",
+    "com.facebook.katana": "https://apkcube.com/facebook/com.facebook.katana",
+    "com.locket.Locket": "https://apkcube.com/locket-widget/com.locket.Locket",
+    "com.google.android.inputmethod.latin": "https://apkcube.com/gboard-the-google-keyboard/com.google.android.inputmethod.latin",
+    "com.block.juggle": "https://apkcube.com/block-blast/com.block.juggle",
+}
+
 HTTP_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -247,12 +256,42 @@ def fetch_from_apkpure_api(pkg: str, supported: str = "") -> tuple[str | None, s
     return matches[0], APKPURE_PAGES.get(pkg, f"https://apkpure.com/{pkg}")
 
 
+def fetch_from_apkcube(pkg: str) -> tuple[str | None, str | None]:
+    url = APKCUBE_PAGES.get(pkg)
+    if not url:
+        return None, None
+    html = http_get(
+        url,
+        timeout=15,
+        extra_headers={"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
+    ).decode("utf-8", "ignore")
+    # Prefer structured JSON-LD softwareVersion field
+    sv_m = re.search(r'"softwareVersion"\s*:\s*"([^"]+)"', html)
+    if sv_m:
+        ver = sv_m.group(1).strip()
+        if ver and not PRE_RELEASE_RE.search(ver):
+            return ver, url
+        return None, None
+    title_m = re.search(r"<title>([^<]+)</title>", html, re.IGNORECASE)
+    if title_m:
+        title = title_m.group(1)
+        if not PRE_RELEASE_RE.search(title):
+            ver_m = VERSION_TOKEN_RE.search(title)
+            if ver_m:
+                return ver_m.group(1), url
+    ver_m = re.search(r"\b(\d+\.\d+(?:\.\d+)+)\s+APK\s+Download\b", html, re.IGNORECASE)
+    if ver_m:
+        return ver_m.group(1), url
+    return None, None
+
+
 def fetch_best_version(pkg: str, supported: str, debug: bool = False) -> tuple[str | None, str, str | None]:
     results: list[tuple[str, str, str | None]] = []
     for label, fn in (
         ("APKMirror", lambda p: fetch_from_apkmirror_rss(p)),
         ("Google Play", lambda p: fetch_from_google_play(p)),
         ("APKPure", lambda p: fetch_from_apkpure_api(p, supported)),
+        ("APKCube", lambda p: fetch_from_apkcube(p)),
     ):
         try:
             ver, link = fn(pkg)
@@ -637,6 +676,8 @@ def build_issue_body(rows: list[dict], state: dict[str, dict], updated_at: str) 
             links.append(f"[APKMirror]({APKMIRROR_PAGES[pkg]})")
         if pkg in APKPURE_PAGES:
             links.append(f"[APKPure]({APKPURE_PAGES[pkg]})")
+        if pkg in APKCUBE_PAGES:
+            links.append(f"[APKCube]({APKCUBE_PAGES[pkg]})")
 
         entry = state.get(pkg, {})
         test_res = entry.get("result", "")
@@ -656,8 +697,10 @@ def build_issue_body(rows: list[dict], state: dict[str, dict], updated_at: str) 
                     test_col = f"✅ PR #{pr_num}" if pr_num else "✅ Pass"
                 elif test_res == "failed":
                     test_col = "❌ Patch failed"
-                elif test_res in ("download_failed", "outdated_source"):
-                    test_col = "⏳ Not on APKPure"
+                elif test_res == "outdated_source":
+                    test_col = "⏳ Older on APKPure"
+                elif test_res == "download_failed":
+                    test_col = "⏳ DL failed"
                 else:
                     test_col = "—"
             else:
