@@ -227,11 +227,10 @@ def fetch_from_google_play(pkg: str) -> tuple[str | None, str | None]:
 def fetch_from_apkpure_api(pkg: str, supported: str = "") -> tuple[str | None, str | None]:
     url = f"https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name={urllib.parse.quote(pkg)}"
     headers = {
-        "x-cv": "3172501",
-        "x-sv": "29",
-        "x-abis": "arm64-v8a",
-        "x-gp": "1",
-        "User-Agent": "Dalvik/2.1.0",
+        "x-cv": "3204127",
+        "x-sv": "34",
+        "x-abis": "arm64-v8a,armeabi-v7a",
+        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 14; Pixel 8)",
     }
     raw = http_get(url, timeout=15, extra_headers=headers).decode("latin1")
     matches: list[str] = []
@@ -393,13 +392,49 @@ def short_error(text: str, limit: int = 180) -> str:
     return line[: limit - 1] + "…" if len(line) > limit else line
 
 
+def download_from_apkpure_direct(pkg: str, dl_dir: Path) -> tuple[Path | None, str]:
+    """Download the latest APK/XAPK directly from d.apkpure.com without old SDK filtering."""
+    url = f"https://d.apkpure.com/b/XAPK/{urllib.parse.quote(pkg)}?version=latest"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept": "*/*",
+    }
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            cd = resp.headers.get("Content-Disposition") or ""
+            fname_m = re.search(r'filename="?([^";]+)"?', cd)
+            raw_name = urllib.parse.unquote_plus(fname_m.group(1)) if fname_m else f"{pkg}.xapk"
+            ext = Path(raw_name).suffix.lower()
+            if ext not in {".apk", ".xapk", ".apkm", ".apks"}:
+                ext = ".xapk"
+            dest = dl_dir / f"{pkg}{ext}"
+            with open(dest, "wb") as out:
+                shutil.copyfileobj(resp, out, length=1024 * 1024)
+            if dest.stat().st_size < 100_000:
+                dest.unlink(missing_ok=True)
+                return None, "Downloaded file was too small."
+            with open(dest, "rb") as f:
+                magic = f.read(2)
+            if magic != b"PK":
+                dest.unlink(missing_ok=True)
+                return None, "Downloaded response was not a valid APK/XAPK archive."
+            return dest, ""
+    except Exception as exc:
+        return None, short_error(str(exc))
+
+
 def run_compatibility_test(
     row: dict,
     apkeep_bin: str,
     morphe_jar: str,
     mpp_path: str,
 ) -> dict:
-    """Download latest APK/XAPK from APKPure and run Morphe Desktop CLI dry-run patch test."""
+    """Download latest APK/XAPK from APKPure (direct latest endpoint first, apkeep fallback)
+    and run Morphe Desktop CLI dry-run patch test."""
     pkg = row["package"]
     supported = row["supported"]
     target_ver = row["latest"]
@@ -411,34 +446,37 @@ def run_compatibility_test(
     out_apk = tmp_dir / "patched.apk"
 
     try:
-        # Try exact version first if known; fall back to latest available on APKPure
-        dl_specs = [f"{pkg}@{target_ver}", pkg] if target_ver else [pkg]
-        downloaded: Path | None = None
-        last_dl_err = ""
+        # 1) Try direct d.apkpure.com latest endpoint first (avoids apkeep's old x-sv SDK filter)
+        downloaded, last_dl_err = download_from_apkpure_direct(pkg, dl_dir)
+        if downloaded:
+            print(f"  Downloaded via direct APKPure: {downloaded.name} ({downloaded.stat().st_size // 1024} KB)")
 
-        for spec in dl_specs:
-            for existing in dl_dir.iterdir():
-                if existing.is_file():
-                    existing.unlink()
-            cmd = [
-                apkeep_bin,
-                "-a",
-                spec,
-                "-d",
-                "apk-pure",
-                "-o",
-                "acknowledge_dangers=true,arch=arm64-v8a",
-                str(dl_dir),
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-            candidates = [
-                p for p in dl_dir.iterdir()
-                if p.is_file() and p.suffix.lower() in {".apk", ".xapk", ".apkm", ".apks"}
-            ]
-            if candidates:
-                downloaded = candidates[0]
-                break
-            last_dl_err = short_error(proc.stderr or proc.stdout or f"exit {proc.returncode}")
+        # 2) Fallback to apkeep if direct download failed
+        if not downloaded:
+            dl_specs = [f"{pkg}@{target_ver}", pkg] if target_ver else [pkg]
+            for spec in dl_specs:
+                for existing in dl_dir.iterdir():
+                    if existing.is_file():
+                        existing.unlink()
+                cmd = [
+                    apkeep_bin,
+                    "-a",
+                    spec,
+                    "-d",
+                    "apk-pure",
+                    "-o",
+                    "acknowledge_dangers=true,arch=arm64-v8a",
+                    str(dl_dir),
+                ]
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                candidates = [
+                    p for p in dl_dir.iterdir()
+                    if p.is_file() and p.suffix.lower() in {".apk", ".xapk", ".apkm", ".apks"}
+                ]
+                if candidates:
+                    downloaded = candidates[0]
+                    break
+                last_dl_err = short_error(proc.stderr or proc.stdout or f"exit {proc.returncode}")
 
         if not downloaded:
             return {
@@ -796,7 +834,9 @@ def main() -> int:
             continue
         prev_entry = prev_state.get(r["package"], {})
         prev_tested = prev_entry.get("tested", "")
-        if args.force_retest or is_newer(r["latest"], prev_tested):
+        prev_result = prev_entry.get("result", "")
+        retry_needed = prev_result in ("outdated_source", "download_failed")
+        if args.force_retest or is_newer(r["latest"], prev_tested) or retry_needed:
             pending_tests.append(r)
 
     if args.check_only:
@@ -834,6 +874,10 @@ def main() -> int:
             return 1
 
         for r in pending_tests:
+            prev_entry = prev_state.get(r["package"], {})
+            prev_result = prev_entry.get("result", "")
+            prev_tested = prev_entry.get("tested", "")
+
             print(f"Testing {r['name']} ({r['package']}) -> {r['latest']}...")
             res = run_compatibility_test(r, args.apkeep, args.morphe_jar, args.mpp)
             print(f"  Result: {res['status']} ({res.get('version')})")
@@ -844,8 +888,16 @@ def main() -> int:
             entry["result"] = res["status"]
             next_state[r["package"]] = entry
 
+            # Avoid spamming identical retry notices for the same version when a mirror still lags
+            is_duplicate_retry = (
+                not args.force_retest
+                and prev_tested == r["latest"]
+                and prev_result == res["status"]
+                and res["status"] in ("outdated_source", "download_failed")
+            )
             item = {**r, **res, "test_version": res.get("version", r["latest"])}
-            test_reports.append(item)
+            if not is_duplicate_retry:
+                test_reports.append(item)
             if res["status"] == "passed":
                 passed_items.append(item)
 
