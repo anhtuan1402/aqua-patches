@@ -14,6 +14,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -427,13 +428,93 @@ def download_from_apkpure_direct(pkg: str, dl_dir: Path) -> tuple[Path | None, s
         return None, short_error(str(exc))
 
 
+def _decode_pureapk_fn(url_str: str) -> str:
+    qs = urllib.parse.parse_qs(urllib.parse.urlparse(url_str).query)
+    fn = qs.get("_fn", [""])[0]
+    if not fn:
+        return ""
+    try:
+        return base64.urlsafe_b64decode(fn + "=" * (-len(fn) % 4)).decode("utf-8", "ignore")
+    except Exception:
+        return ""
+
+
+def download_from_apkpure_v3(
+    pkg: str,
+    target_ver: str,
+    supported: str,
+    dl_dir: Path,
+) -> tuple[Path | None, str]:
+    """Fetch signed download.pureapk.com URLs directly from APKPure's mobile v3 API
+    (Android 14 headers, avoids Cloudflare web challenge on d.apkpure.com and old x-sv filters)."""
+    api_url = f"https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name={urllib.parse.quote(pkg)}"
+    headers = {
+        "x-cv": "3204127",
+        "x-sv": "34",
+        "x-abis": "arm64-v8a,armeabi-v7a",
+        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 14; Pixel 8)",
+    }
+    try:
+        raw = http_get(api_url, timeout=20, extra_headers=headers)
+    except Exception as exc:
+        return None, f"api.pureapk.com failed: {short_error(str(exc))}"
+
+    candidates: list[tuple[tuple, str, str]] = []
+    target_norm = normalize_version(target_ver) if target_ver else ""
+    for m in re.finditer(rb"https://download\.pureapk\.com/b/(?:XAPK|APK)/[A-Za-z0-9._:/?=&%-]+", raw):
+        us = m.group(0).decode("ascii", "ignore")
+        fn = _decode_pureapk_fn(us)
+        if not fn or PRE_RELEASE_RE.search(fn):
+            continue
+        ver_m = re.search(r"_v(\d+(?:\.\d+)+(?:-[0-9A-Za-z._-]+)?)", fn)
+        ver = ver_m.group(1) if ver_m else ""
+        if not ver or not is_newer(ver, supported):
+            continue
+        is_exact = 1 if (target_norm and normalize_version(ver) == target_norm) else 0
+        is_arm64 = 1 if ("arm64-v8a" in fn or "armeabi-v7a" not in fn) else 0
+        is_xapk = 1 if fn.lower().endswith(".xapk") else 0
+        score = (is_exact, version_tuple(ver), is_arm64, is_xapk)
+        candidates.append((score, fn, us))
+
+    if not candidates:
+        return None, f"No signed URL newer than {supported} found in APKPure v3 API."
+
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    last_err = ""
+    # Try up to top 3 matching signed URLs
+    for _, fn, dl_url in candidates[:3]:
+        ext = Path(fn).suffix.lower()
+        if ext not in {".apk", ".xapk", ".apkm", ".apks"}:
+            ext = ".xapk"
+        dest = dl_dir / f"{pkg}{ext}"
+        try:
+            req = urllib.request.Request(dl_url, headers={"User-Agent": headers["User-Agent"]})
+            with urllib.request.urlopen(req, timeout=300) as resp:
+                with open(dest, "wb") as out:
+                    shutil.copyfileobj(resp, out, length=1024 * 1024)
+            if dest.stat().st_size < 100_000:
+                dest.unlink(missing_ok=True)
+                last_err = f"{fn}: file too small"
+                continue
+            with open(dest, "rb") as f:
+                if f.read(2) != b"PK":
+                    dest.unlink(missing_ok=True)
+                    last_err = f"{fn}: not a valid APK/XAPK archive"
+                    continue
+            return dest, fn
+        except Exception as exc:
+            dest.unlink(missing_ok=True)
+            last_err = f"{fn}: {short_error(str(exc))}"
+    return None, last_err or "APKPure v3 download failed."
+
+
 def run_compatibility_test(
     row: dict,
     apkeep_bin: str,
     morphe_jar: str,
     mpp_path: str,
 ) -> dict:
-    """Download latest APK/XAPK from APKPure (direct latest endpoint first, apkeep fallback)
+    """Download latest APK/XAPK from APKPure (mobile v3 signed URL -> direct d.apkpure.com -> apkeep)
     and run Morphe Desktop CLI dry-run patch test."""
     pkg = row["package"]
     supported = row["supported"]
@@ -446,12 +527,25 @@ def run_compatibility_test(
     out_apk = tmp_dir / "patched.apk"
 
     try:
-        # 1) Try direct d.apkpure.com latest endpoint first (avoids apkeep's old x-sv SDK filter)
-        downloaded, last_dl_err = download_from_apkpure_direct(pkg, dl_dir)
+        # 1) Primary: APKPure mobile v3 API (x-sv: 34) -> signed download.pureapk.com URL (no Cloudflare)
+        downloaded, info = download_from_apkpure_v3(pkg, target_ver, supported, dl_dir)
+        last_dl_err = ""
         if downloaded:
-            print(f"  Downloaded via direct APKPure: {downloaded.name} ({downloaded.stat().st_size // 1024} KB)")
+            print(f"  Downloaded via APKPure v3 API: {info} ({downloaded.stat().st_size // 1024} KB)")
+        else:
+            print(f"  [warn] APKPure v3 API failed: {info}")
+            last_dl_err = info
 
-        # 2) Fallback to apkeep if direct download failed
+        # 2) Fallback: direct d.apkpure.com latest endpoint
+        if not downloaded:
+            downloaded, err2 = download_from_apkpure_direct(pkg, dl_dir)
+            if downloaded:
+                print(f"  Downloaded via d.apkpure.com: {downloaded.name} ({downloaded.stat().st_size // 1024} KB)")
+            else:
+                print(f"  [warn] d.apkpure.com failed: {err2}")
+                last_dl_err = err2
+
+        # 3) Final fallback: apkeep
         if not downloaded:
             dl_specs = [f"{pkg}@{target_ver}", pkg] if target_ver else [pkg]
             for spec in dl_specs:
@@ -475,8 +569,10 @@ def run_compatibility_test(
                 ]
                 if candidates:
                     downloaded = candidates[0]
+                    print(f"  Downloaded via apkeep: {downloaded.name} ({downloaded.stat().st_size // 1024} KB)")
                     break
                 last_dl_err = short_error(proc.stderr or proc.stdout or f"exit {proc.returncode}")
+                print(f"  [warn] apkeep ({spec}) failed: {last_dl_err}")
 
         if not downloaded:
             return {
