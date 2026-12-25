@@ -97,7 +97,7 @@ Nếu patch trên máy tính, tải file `.mpp` tại [Releases](https://github.
 ## 🩹 Patches List / Danh sách Patch
 
 <!-- PATCHES_START -->
-> **[v1.24.0](https://github.com/anhtuan1402/aqua-patches/releases/tag/v1.24.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**71 patches** across **6 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.25.0](https://github.com/anhtuan1402/aqua-patches/releases/tag/v1.25.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**71 patches** across **6 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
