@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.25.0",
+  "version": "1.25.1",
   "patches": [
     {
       "name": "60s video recording",
@@ -17,6 +17,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
             {
               "version": "2.5.2",
               "versionCodes": null,
@@ -44,6 +51,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
             {
               "version": "590.1.0.55.111",
               "versionCodes": {
@@ -81,6 +95,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -114,6 +135,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
             {
               "version": "590.1.0.55.111",
               "versionCodes": {
@@ -151,6 +179,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -184,6 +219,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -301,6 +343,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
+            {
               "version": "590.1.0.55.111",
               "versionCodes": {
                 "ARM64_V8A": 708024899
@@ -336,6 +385,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -452,6 +508,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -579,6 +642,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
+            {
               "version": "590.1.0.55.111",
               "versionCodes": {
                 "ARM64_V8A": 708024899
@@ -614,6 +684,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -690,6 +767,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
+            {
               "version": "590.1.0.55.111",
               "versionCodes": {
                 "ARM64_V8A": 708024899
@@ -725,6 +809,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -801,6 +892,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -834,6 +932,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
             {
               "version": "2.5.2",
               "versionCodes": null,
@@ -944,6 +1049,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
+            {
               "version": "2.5.2",
               "versionCodes": null,
               "isExperimental": false,
@@ -970,6 +1082,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
             {
               "version": "590.1.0.55.111",
               "versionCodes": {
@@ -1007,6 +1126,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
+            {
               "version": "2.5.2",
               "versionCodes": null,
               "isExperimental": false,
@@ -1033,6 +1159,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
             {
               "version": "590.1.0.55.111",
               "versionCodes": {
@@ -1070,6 +1203,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -1103,6 +1243,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -1302,6 +1449,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -1335,6 +1489,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
             {
               "version": "590.1.0.55.111",
               "versionCodes": {
@@ -1371,6 +1532,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -1447,6 +1615,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -1522,6 +1697,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
+            {
               "version": "590.1.0.55.111",
               "versionCodes": {
                 "ARM64_V8A": 708024899
@@ -1558,6 +1740,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -1591,6 +1780,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
             {
               "version": "590.1.0.55.111",
               "versionCodes": {
@@ -1627,6 +1823,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
             {
               "version": "2.5.2",
               "versionCodes": null,
@@ -1696,6 +1899,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -1729,6 +1939,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
             {
               "version": "590.1.0.55.111",
               "versionCodes": {
@@ -1765,6 +1982,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -1841,6 +2065,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
+            {
               "version": "2.5.2",
               "versionCodes": null,
               "isExperimental": false,
@@ -1908,6 +2139,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
             {
               "version": "2.5.2",
               "versionCodes": null,
@@ -1977,6 +2215,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
+            {
               "version": "590.1.0.55.111",
               "versionCodes": {
                 "ARM64_V8A": 708024899
@@ -2012,6 +2257,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.61.56",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 30,
+              "description": "Android 11+ (uncompressed DEX)"
+            },
             {
               "version": "590.1.0.55.111",
               "versionCodes": {
@@ -2108,6 +2360,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
             {
               "version": "590.0.0.61.199",
               "versionCodes": null,
@@ -2225,6 +2484,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
+            {
               "version": "2.5.2",
               "versionCodes": null,
               "isExperimental": false,
@@ -2251,6 +2517,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
             {
               "version": "2.5.2",
               "versionCodes": null,
@@ -2279,6 +2552,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "591.1.0.72.94",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
               "version": "590.0.0.61.199",
               "versionCodes": null,
               "isExperimental": false,
@@ -2290,6 +2570,47 @@
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Suppress Region Mismatch Dialog",
+      "description": "Automatically dismisses the incompatible server/location warning dialog without forcing a server switch.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.xiaomi.smarthome",
+          "name": "Xiaomi Home",
+          "description": null,
+          "apkFileType": "APK",
+          "appIconColor": "#32BAC0",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "11.6.501",
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "11.10.703",
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
               "description": null
             }
           ]
@@ -2339,6 +2660,47 @@
       "options": []
     },
     {
+      "name": "Unlock China Devices in All Regions",
+      "description": "Merges Mainland China devices and developer entries into all other regions (SG/VN/DE/US/RU/IN) and keeps them across online config syncs (Vevs-style single-app setup). Note: devices with hard server-side region locks still require China Mainland server.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.xiaomi.smarthome",
+          "name": "Xiaomi Home",
+          "description": null,
+          "apkFileType": "APK",
+          "appIconColor": "#32BAC0",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "11.6.501",
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": "11.10.703",
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            },
+            {
+              "version": null,
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Unlock Locket Gold & Pro Features",
       "description": "Unlocks Locket Gold, Gold badge, 60s video config, all overlays, catch-up, all share destinations, and Year of the Horse icon (configurable in Aqua Settings).",
       "default": true,
@@ -2353,6 +2715,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "2.6.2",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 27,
+              "description": "Android 8.1+ (universal)"
+            },
             {
               "version": "2.5.2",
               "versionCodes": null,

@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-25T08:50:45",
-  "bundle_version": "1.25.0",
+  "updated_at": "2026-12-25T10:27:10",
+  "bundle_version": "1.25.1",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
@@ -9,18 +9,18 @@
     },
     "facebook": {
       "package": "com.facebook.katana",
-      "version": "1.25.0",
-      "notes": "* fix: show patch update popup only when the app has changes (534b741)\n* fix: reduce Android UI overhead and make patch updates reliable (2ce4560)"
+      "version": "1.25.1",
+      "notes": "* fix(messenger,facebook): add support for Messenger 591.1.0.72.94 and Facebook 591.1.0.61.56 (da5ac9c)"
     },
     "messenger": {
       "package": "com.facebook.orca",
-      "version": "1.25.0",
-      "notes": "* fix: show patch update popup only when the app has changes (534b741)\n* fix: reduce Android UI overhead and make patch updates reliable (2ce4560)"
+      "version": "1.25.1",
+      "notes": "* fix(messenger,facebook): add support for Messenger 591.1.0.72.94 and Facebook 591.1.0.61.56 (da5ac9c)"
     },
     "locket": {
       "package": "com.locket.Locket",
-      "version": "1.25.0",
-      "notes": "* fix: reduce Android UI overhead and make patch updates reliable (2ce4560)"
+      "version": "1.25.1",
+      "notes": "* fix(locket): update R8 mappings for Locket Widget 2.6.2 (3d00bd6)"
     },
     "blockblast": {
       "package": "com.block.juggle",

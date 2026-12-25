@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.25.0** (`main`) · **71 patches** across **6 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.25.1** (`main`) · **73 patches** across **7 apps** · back to [README](README.md)
 
 ---
 
@@ -21,7 +21,7 @@
 
 <img src="https://publicmetadata.co.uk/com.facebook.katana" width="48" height="48" alt="">
 
-**Supported versions:** `590.1.0.55.111` `590.0.0.3.111`
+**Supported versions:** `591.1.0.61.56` `590.1.0.55.111` `590.0.0.3.111`
 
 | Patch | Details |
 |---|---|
@@ -60,7 +60,7 @@
 
 <img src="https://publicmetadata.co.uk/com.locket.Locket" width="48" height="48" alt="">
 
-**Supported versions:** `2.5.2`
+**Supported versions:** `2.6.2` `2.5.2`
 
 | Patch | Details |
 |---|---|
@@ -81,7 +81,7 @@
 
 <img src="https://publicmetadata.co.uk/com.facebook.orca" width="48" height="48" alt="">
 
-**Supported versions:** `590.0.0.61.199` `589.0.0.118.98`
+**Supported versions:** `591.1.0.72.94` `590.0.0.61.199` `589.0.0.118.98`
 
 | Patch | Details |
 |---|---|
@@ -103,6 +103,19 @@
 | **Liquid Glass navigation bar** | Enables Messenger's native floating pill bottom tab bar with real-time GPU frosted blur over chats (Android 12+) and automatic hide-on-scroll. Configurable in Aqua Settings. |
 | **Preview chat on long press** | Unlocks Messenger's native long-press chat preview in Inbox, E2EE, and Message Requests with smooth drag-to-scroll inside the preview without marking conversations as read. |
 | **Send original quality videos** | Skips Messenger video re-encoding and sends original video files up to 25 MB (toggleable in Aqua Settings). |
+
+---
+
+## Xiaomi Home (com.xiaomi.smarthome)
+
+<img src="https://publicmetadata.co.uk/com.xiaomi.smarthome" width="48" height="48" alt="">
+
+**Supported versions:** `experimental 11.6.501` `experimental 11.10.703`
+
+| Patch | Details |
+|---|---|
+| **Suppress Region Mismatch Dialog** | Automatically dismisses the incompatible server/location warning dialog without forcing a server switch. |
+| **Unlock China Devices in All Regions** | Merges Mainland China devices and developer entries into all other regions (SG/VN/DE/US/RU/IN) and keeps them across online config syncs (Vevs-style single-app setup). Note: devices with hard server-side region locks still require China Mainland server. |
 
 ---
 
