@@ -1,0 +1,36 @@
+{
+  "updated_at": "2026-12-25T07:57:54",
+  "bundle_version": "1.24.0",
+  "apps": {
+    "zalo": {
+      "package": "com.zing.zalo",
+      "version": "1.24.0",
+      "notes": "* fix(zalo): keep liquid glass sheen highlights inside capsule bounds (b646dc1)\n* fix(glass): deepen dark-mode wash and brighten unselected icon tint over white backgrounds (e9038ef)\n* fix(zalo): default Unlock ZCloud to off so Google Drive backup stays visible (d9319e2)\n* fix(zalo): remove hardcoded H0 method name in ViewOnlineStatusPrivatelyPatch (b18799c)\n* fix(zalo): support 26.12.02 Messages ad row builder signature (e58a452)\n* fix(zalo): support 26.12.02 ARM64 native signature verifier pattern (7859af7)\n* feat(zalo): add 26.12.02 support, ZCloud, zStyle, foldable two-column, app icon changer, and call recording (c3f8aa2)"
+    },
+    "facebook": {
+      "package": "com.facebook.katana",
+      "version": "1.24.0",
+      "notes": "* fix(glass): deepen dark-mode wash and brighten unselected icon tint over white backgrounds (e9038ef)"
+    },
+    "messenger": {
+      "package": "com.facebook.orca",
+      "version": "1.24.0",
+      "notes": "* fix(glass): deepen dark-mode wash and brighten unselected icon tint over white backgrounds (e9038ef)"
+    },
+    "locket": {
+      "package": "com.locket.Locket",
+      "version": "1.24.0",
+      "notes": "* chore(locket): offload all 363 WebP frames to locket-frames branch with on-demand device caching (d5eb8d8)\n* chore(locket): add 323 Elingo WebP frames (9 themes), 5 animated frames, offline beauty & mic toggle (2644435)\n* fix(glass): deepen dark-mode wash and brighten unselected icon tint over white backgrounds (e9038ef)"
+    },
+    "blockblast": {
+      "package": "com.block.juggle",
+      "version": "1.24.0",
+      "notes": "* chore: add compatible support for Block Blast! 11.2.4, Gboard 18.8.4.1022711984-release-arm64-v8a (65302fd)"
+    },
+    "gboard": {
+      "package": "com.google.android.inputmethod.latin",
+      "version": "1.24.0",
+      "notes": "* chore: add compatible support for Block Blast! 11.2.4, Gboard 18.8.4.1022711984-release-arm64-v8a (65302fd)\n* fix(gboard): deepen dark frosted glass contrast over light backgrounds (66c7bc8)"
+    }
+  }
+}
