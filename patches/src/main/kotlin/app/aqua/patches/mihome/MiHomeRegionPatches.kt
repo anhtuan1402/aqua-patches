@@ -9,6 +9,7 @@ import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -223,6 +224,103 @@ val suppressRegionMismatchDialogPatch = patch(
                 return-void
             """.trimIndent(),
         )
+    }
+}
+
+private const val EXPECTED_SIGN_MD5 = "d52e033c39b6f47a0248b2505a2d6a91"
+private const val EXPECTED_SIGN_SHA1 = "1da20e2bdfa678ae888e81e5ca0ec4744ebbbbbd"
+private const val STRING_EQUALS_DESCRIPTOR = "Ljava/lang/String;->equals(Ljava/lang/Object;)Z"
+
+/**
+ * Bypasses Xiaomi Home's startup MobileSafeHelper integrity/signature check that shows
+ * "If the app's integrity check fails, it will quit automatically." and terminates the app
+ * after 3 seconds when the APK has been re-signed.
+ */
+@Suppress("unused")
+val bypassIntegrityCheckPatch = patch(
+    name = "Bypass App Integrity Check",
+    description = "Prevents Xiaomi Home from quitting after 3 seconds when the APK signature integrity check fails on re-signed builds.",
+    default = true,
+) {
+    compatibleWith(Constants.COMPATIBILITY_MIHOME)
+
+    execute {
+        var targetClassType: String? = null
+        var targetMethodName: String? = null
+        var targetReturnType: String? = null
+        var targetParams: List<String>? = null
+
+        classDefForEach { classDef ->
+            if (targetClassType != null) return@classDefForEach
+            for (method in classDef.methods) {
+                val insns = method.implementation?.instructions ?: continue
+                var hasMd5 = false
+                var hasSha1 = false
+                for (ins in insns) {
+                    if (ins is ReferenceInstruction && ins.reference is StringReference) {
+                        when ((ins.reference as StringReference).string) {
+                            EXPECTED_SIGN_MD5 -> hasMd5 = true
+                            EXPECTED_SIGN_SHA1 -> hasSha1 = true
+                        }
+                    }
+                    if (hasMd5 && hasSha1) {
+                        targetClassType = classDef.type
+                        targetMethodName = method.name
+                        targetReturnType = method.returnType
+                        targetParams = method.parameterTypes.map { it.toString() }
+                        return@classDefForEach
+                    }
+                }
+            }
+        }
+
+        val classType = targetClassType
+            ?: throw PatchException("Could not find MobileSafeHelper signature check method in target APK.")
+        val mutableClass = mutableClassDefBy(classType)
+        val method = mutableClass.methods.firstOrNull {
+            it.name == targetMethodName &&
+                it.returnType == targetReturnType &&
+                it.parameterTypes.map { p -> p.toString() } == targetParams
+        } ?: throw PatchException("Could not resolve mutable signature check method on $classType.")
+
+        val insns = method.implementation?.instructions?.toList()
+            ?: throw PatchException("Signature check method has no implementation.")
+
+        val moveResultIndices = mutableListOf<Int>()
+        for (i in insns.indices) {
+            val ins = insns[i]
+            if (ins is ReferenceInstruction && ins.reference is StringReference) {
+                val s = (ins.reference as StringReference).string
+                if (s != EXPECTED_SIGN_MD5 && s != EXPECTED_SIGN_SHA1) continue
+
+                val upper = minOf(i + 8, insns.size)
+                for (j in i + 1 until upper) {
+                    val callIns = insns[j]
+                    if (callIns is ReferenceInstruction &&
+                        callIns.reference is MethodReference &&
+                        callIns.reference.toString() == STRING_EQUALS_DESCRIPTOR
+                    ) {
+                        if (j + 1 < insns.size && insns[j + 1].opcode == Opcode.MOVE_RESULT) {
+                            moveResultIndices.add(j + 1)
+                        }
+                        break
+                    }
+                }
+            }
+        }
+
+        if (moveResultIndices.size < 2) {
+            throw PatchException(
+                "Expected 2 signature equals() checks in $classType->$targetMethodName, found ${moveResultIndices.size}.",
+            )
+        }
+
+        moveResultIndices.distinct().sortedDescending().forEach { moveIdx ->
+            val reg = (insns[moveIdx] as? OneRegisterInstruction)?.registerA
+                ?: throw PatchException("move-result instruction at index $moveIdx has no registerA.")
+            val constInsn = if (reg <= 15) "const/4 v$reg, 0x1" else "const/16 v$reg, 0x1"
+            method.addInstructions(moveIdx + 1, constInsn)
+        }
     }
 }
 

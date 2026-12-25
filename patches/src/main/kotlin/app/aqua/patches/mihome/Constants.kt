@@ -17,14 +17,6 @@ internal object Constants {
                 version = "11.6.501",
                 isExperimental = true,
             ),
-            AppTarget(
-                version = "11.10.703",
-                isExperimental = true,
-            ),
-            AppTarget(
-                version = null,
-                isExperimental = true,
-            ),
         ),
     )
 }
