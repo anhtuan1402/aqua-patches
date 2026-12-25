@@ -6,9 +6,9 @@ with passing compatibility bumps.
 Zero external pip dependencies (stdlib only).
 Modes:
   --dry-run                Fetch versions & print tracker table without touching GitHub.
-  --check-only             Only detect updates & update the rolling tracker issue.
+  --check-only             Detect updates and write the pending test count to GitHub Actions.
   --test-updates           Download new APKs with `apkeep`, run `morphe-desktop`, and
-                           prepare Constants.kt updates for apps where ALL patches pass.
+                           prepare Constants.kt updates for apps where the selected patches pass.
 """
 
 from __future__ import annotations
@@ -33,6 +33,11 @@ ISSUE_TITLE = "📌 App Updates Tracker"
 ISSUE_LABEL = "app-update"
 ISSUE_LABEL_COLOR = "4DA9A9"
 ISSUE_LABEL_DESC = "Automated tracker for new versions of supported apps"
+RETRYABLE_RESULTS = {
+    "source_mismatch": "⏳ APK mismatch",
+    "outdated_source": "⏳ Older on APKPure",
+    "download_failed": "⏳ DL failed",
+}
 PR_BRANCH = "chore/auto-app-updates"
 PR_TITLE = "chore: add compatible support for new app version(s)"
 STATE_MARKER_RE = re.compile(r"<!--\s*aqua-tracker-state:\s*(\{.*?\})\s*-->", re.DOTALL)
@@ -160,6 +165,13 @@ def parse_supported_apps(repo_root: Path) -> list[dict]:
 def normalize_version(version: str) -> str:
     v = version.strip()
     return re.sub(r"-(?:arm64-v8a|armeabi-v7a|x86_64|x86|universal)$", "", v, flags=re.IGNORECASE)
+
+
+def same_version(actual: str, target: str) -> bool:
+    """Allow one missing ABI suffix. Two explicit ABIs must agree."""
+    return bool(actual and target) and (
+        actual == target or normalize_version(actual) == target or actual == normalize_version(target)
+    )
 
 
 def version_tuple(version: str) -> tuple[int, ...]:
@@ -614,10 +626,26 @@ def run_compatibility_test(
             }
 
         report = json.loads(result_file.read_text(encoding="utf-8"))
-        actual_version = (report.get("packageVersion") or "").strip() or target_ver
+        actual_version = (report.get("packageVersion") or "").strip()
+        actual_package = (report.get("packageName") or "").strip()
         applied = report.get("appliedPatches") or []
         failed = report.get("failedPatches") or []
-        success = bool(report.get("success"))
+        success = report.get("success") is True
+
+        # A mirror may serve a different build, even one newer than our supported version.
+        if (
+            actual_package != pkg
+            or not VERSION_TOKEN_RE.fullmatch(actual_version)
+            or (is_newer(actual_version, supported) and not same_version(actual_version, target_ver))
+        ):
+            return {
+                "status": "source_mismatch",
+                "version": actual_version,
+                "error": (
+                    f"Expected `{pkg}` `{target_ver}`, got `{actual_package or 'unknown'}` "
+                    f"`{actual_version or 'unknown'}`. Will retry."
+                ),
+            }
 
         if not is_newer(actual_version, supported):
             return {
@@ -626,7 +654,7 @@ def run_compatibility_test(
                 "error": f"APKPure currently provides `{actual_version}` (not newer than `{supported}`).",
             }
 
-        if success and len(failed) == 0 and len(applied) > 0:
+        if patch_proc.returncode == 0 and success and not failed and applied:
             return {
                 "status": "passed",
                 "version": actual_version,
@@ -638,8 +666,11 @@ def run_compatibility_test(
             {"name": str(fp.get("name", "unknown")), "error": short_error(str(fp.get("error", "")))}
             for fp in failed
         ]
-        if not failed_summary and not success:
-            reason = report.get("failureReason") or report.get("failureDetail") or "Patching failed"
+        if not failed_summary:
+            fallback = f"CLI exit {patch_proc.returncode}" if patch_proc.returncode else (
+                "No patches applied" if not applied else "Patching failed"
+            )
+            reason = report.get("failureReason") or report.get("failureDetail") or fallback
             failed_summary = [{"name": "Patch engine", "error": short_error(str(reason))}]
 
         return {
@@ -711,10 +742,25 @@ def create_or_update_pr(
     if not passed_items:
         return None, None
 
-    # Fetch remote main & switch to rolling branch reset from origin/<base>
+    owner = repo.split("/", 1)[0]
+    existing = gh_api(
+        repo,
+        f"/pulls?state=open&head={urllib.parse.quote(owner + ':' + PR_BRANCH)}&base={urllib.parse.quote(base_branch)}",
+        token,
+    )
+
     run_cmd(["git", "config", "user.name", "github-actions[bot]"], cwd=repo_root)
     run_cmd(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=repo_root)
     run_cmd(["git", "checkout", "-B", PR_BRANCH], cwd=repo_root)
+    if existing:
+        # This run only contains new test results. Keep changes already in the open PR.
+        try:
+            run_cmd(["git", "fetch", "origin", PR_BRANCH], cwd=repo_root)
+            run_cmd(["git", "merge", "--no-edit", "FETCH_HEAD"], cwd=repo_root)
+        except subprocess.CalledProcessError:
+            run_cmd(["git", "merge", "--abort"], cwd=repo_root, check=False)
+            run_cmd(["git", "checkout", base_branch], cwd=repo_root, check=False)
+            raise
 
     changed_apps: list[dict] = []
     for item in passed_items:
@@ -723,6 +769,8 @@ def create_or_update_pr(
 
     if not changed_apps:
         run_cmd(["git", "checkout", base_branch], cwd=repo_root, check=False)
+        if existing:
+            return existing[0]["number"], existing[0]["html_url"]
         return None, None
 
     for rel in CONSTANTS_FILES:
@@ -737,17 +785,22 @@ def create_or_update_pr(
     summary_names = ", ".join(f"{c['name']} {c['test_version']}" for c in changed_apps)
     commit_msg = f"chore: add compatible support for {summary_names}"
     run_cmd(["git", "commit", "-m", commit_msg], cwd=repo_root)
-    run_cmd(["git", "push", "--force", "origin", PR_BRANCH], cwd=repo_root)
-
-    # Restore base branch locally
-    run_cmd(["git", "checkout", base_branch], cwd=repo_root, check=False)
+    # An open PR must fast-forward. Only reuse a closed PR branch if its tip has not changed.
+    push_flags = [] if existing else ["--force-with-lease"]
+    try:
+        run_cmd(["git", "push", *push_flags, "origin", PR_BRANCH], cwd=repo_root)
+    finally:
+        run_cmd(["git", "checkout", base_branch], cwd=repo_root, check=False)
 
     body_lines = [
-        "Automated compatibility dry-run passed **100%** of patches via **Morphe Desktop CLI** (`--continue-on-error --unsigned`).",
+        "All patches applied in this compatibility run passed via **Morphe Desktop CLI** (`--continue-on-error --unsigned`).",
         "",
         "| App | Package | Previous | Verified New | Applied Patches |",
         "| :--- | :--- | :--- | :--- | :--- |",
     ]
+    if existing:
+        previous_body = existing[0].get("body") or ""
+        body_lines.extend(line for line in previous_body.splitlines() if line.startswith("| **"))
     for c in changed_apps:
         body_lines.append(
             f"| **{c['name']}** | `{c['package']}` | `{c['supported']}` | **`{c['test_version']}`** | {c['applied']} passed / 0 failed |"
@@ -761,12 +814,6 @@ def create_or_update_pr(
     )
     pr_body = "\n".join(body_lines)
 
-    owner = repo.split("/", 1)[0]
-    existing = gh_api(
-        repo,
-        f"/pulls?state=open&head={urllib.parse.quote(owner + ':' + PR_BRANCH)}&base={urllib.parse.quote(base_branch)}",
-        token,
-    )
     if existing:
         pr = existing[0]
         gh_api(
@@ -796,7 +843,7 @@ def create_or_update_pr(
 def build_issue_body(rows: list[dict], state: dict[str, dict], updated_at: str) -> str:
     lines = [
         "This single rolling issue tracks new versions of all apps supported by **Aqua Patches**.",
-        "When a new version is found, the workflow downloads it, runs a **Morphe Desktop CLI** patch test, opens/updates a PR if all patches pass, or reports failed patches right here.",
+        "When a new version is found, the workflow downloads it, runs a **Morphe Desktop CLI** patch test, opens/updates a PR if the selected patches pass, or reports failed patches right here.",
         "",
         "| App | Supported | Latest | Auto-test | Status | Links |",
         "| :--- | :--- | :--- | :--- | :--- | :--- |",
@@ -826,15 +873,13 @@ def build_issue_body(rows: list[dict], state: dict[str, dict], updated_at: str) 
             outdated_count += 1
             latest_col = f"**`{r['latest']}`** <sub>({r['source']})</sub>"
             status_col = "🆕 Update available"
-            if test_ver == r["latest"] or (test_ver and not is_newer(r["latest"], test_ver)):
+            if test_res in RETRYABLE_RESULTS and entry.get("reported") == r["latest"]:
+                test_col = RETRYABLE_RESULTS[test_res]
+            elif same_version(test_ver, r["latest"]):
                 if test_res == "passed":
                     test_col = f"✅ PR #{pr_num}" if pr_num else "✅ Pass"
                 elif test_res == "failed":
                     test_col = "❌ Patch failed"
-                elif test_res == "outdated_source":
-                    test_col = "⏳ Older on APKPure"
-                elif test_res == "download_failed":
-                    test_col = "⏳ DL failed"
                 else:
                     test_col = "—"
             else:
@@ -848,11 +893,11 @@ def build_issue_body(rows: list[dict], state: dict[str, dict], updated_at: str) 
             f"| **{r['name']}** (`{pkg}`) | `{r['supported']}` | {latest_col} | {test_col} | {status_col} | {' · '.join(links)} |"
         )
 
-    summary = (
-        f"**{outdated_count} app(s) have a newer version available.**"
-        if outdated_count
-        else "**All tracked apps are up to date.**"
-    )
+    missing_count = sum(r["latest"] is None for r in rows)
+    if outdated_count or missing_count:
+        summary = f"**Updates available: {outdated_count}. Version checks unavailable: {missing_count}.**"
+    else:
+        summary = "**All tracked apps are up to date.**"
     lines.extend(["", summary])
 
     state_json = json.dumps(state, sort_keys=True)
@@ -878,6 +923,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="Print tracker output without calling GitHub API")
     parser.add_argument("--check-only", action="store_true", help="Only check versions & set needs_test output")
+    parser.add_argument(
+        "--scan-file", type=Path,
+        help="Write version lookups with --check-only, or reuse them later in the same job",
+    )
     parser.add_argument("--test-updates", action="store_true", help="Download APKs, test patches & open/update PR")
     parser.add_argument("--force-retest", action="store_true", help="Re-test even if version was already tested")
     parser.add_argument("--apkeep", default="apkeep", help="Path to apkeep binary")
@@ -891,9 +940,21 @@ def main() -> int:
         print("Error: no apps parsed from Constants.kt", file=sys.stderr)
         return 1
 
+    if args.scan_file and not args.check_only:
+        scan = json.loads(args.scan_file.read_text(encoding="utf-8"))
+        if set(scan) != {app["package"] for app in apps}:
+            parser.error("The scan does not match the current app list")
+    else:
+        scan = {
+            app["package"]: fetch_best_version(app["package"], app["latest_supported"], debug=True)
+            for app in apps
+        }
+        if args.scan_file:
+            args.scan_file.write_text(json.dumps(scan), encoding="utf-8")
+
     rows: list[dict] = []
     for app in apps:
-        latest, source, link = fetch_best_version(app["package"], app["latest_supported"], debug=True)
+        latest, source, link = scan[app["package"]]
         has_update = bool(latest and is_newer(latest, app["latest_supported"]))
         rows.append(
             {
@@ -931,8 +992,10 @@ def main() -> int:
         prev_entry = prev_state.get(r["package"], {})
         prev_tested = prev_entry.get("tested", "")
         prev_result = prev_entry.get("result", "")
-        retry_needed = prev_result in ("outdated_source", "download_failed")
-        if args.force_retest or is_newer(r["latest"], prev_tested) or retry_needed:
+        retry_needed = prev_result in RETRYABLE_RESULTS or (
+            prev_result == "passed" and not prev_entry.get("pr")
+        )
+        if args.force_retest or not same_version(prev_tested, r["latest"]) or retry_needed:
             pending_tests.append(r)
 
     if args.check_only:
@@ -972,7 +1035,6 @@ def main() -> int:
         for r in pending_tests:
             prev_entry = prev_state.get(r["package"], {})
             prev_result = prev_entry.get("result", "")
-            prev_tested = prev_entry.get("tested", "")
 
             print(f"Testing {r['name']} ({r['package']}) -> {r['latest']}...")
             res = run_compatibility_test(r, args.apkeep, args.morphe_jar, args.mpp)
@@ -980,16 +1042,20 @@ def main() -> int:
 
             entry = dict(next_state.get(r["package"], {}))
             entry["reported"] = r["latest"]
-            entry["tested"] = r["latest"]
+            entry.pop("pr", None)
+            if res["status"] in RETRYABLE_RESULTS:
+                entry.pop("tested", None)
+            else:
+                entry["tested"] = res["version"]
             entry["result"] = res["status"]
             next_state[r["package"]] = entry
 
             # Avoid spamming identical retry notices for the same version when a mirror still lags
             is_duplicate_retry = (
                 not args.force_retest
-                and prev_tested == r["latest"]
+                and prev_entry.get("reported") == r["latest"]
                 and prev_result == res["status"]
-                and res["status"] in ("outdated_source", "download_failed")
+                and res["status"] in RETRYABLE_RESULTS
             )
             item = {**r, **res, "test_version": res.get("version", r["latest"])}
             if not is_duplicate_retry:
@@ -1043,7 +1109,7 @@ def main() -> int:
                 pr_note = f" → PR #{item['pr_num']}" if item.get("pr_num") else ""
                 comment_lines.append(
                     f"- ✅ **{item['name']}** `{item['supported']}` → **`{item['test_version']}`**: "
-                    f"all **{item['applied']}** patches passed{pr_note}."
+                    f"**{item['applied']}** applied patches passed{pr_note}."
                 )
                 if item.get("pr_url"):
                     pr_urls_shown.add(item["pr_url"])
