@@ -24,6 +24,7 @@ object Constants {
         apkFileType = ApkFileType.APKM,
         appIconColor = 0x0084FF,
         targets = listOf(
+            AppTarget(version = "591.1.0.72.94", minSdk = 28),
             AppTarget(version = "590.0.0.61.199", minSdk = 28),
             AppTarget(version = "589.0.0.118.98", minSdk = 28),
         ),
@@ -35,6 +36,11 @@ object Constants {
         apkFileType = ApkFileType.APKM,
         appIconColor = 0x0866FF,
         targets = listOf(
+            AppTarget(
+                version = "591.1.0.61.56",
+                minSdk = 30,
+                description = "Android 11+ (uncompressed DEX)",
+            ),
             AppTarget(
                 version = "590.1.0.55.111",
                 versionCodes = mapOf(SupportedAbi.ARM64_V8A to 708024899),
