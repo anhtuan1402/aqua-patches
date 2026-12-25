@@ -97,6 +97,13 @@ class TestGenerateAppUpdates(unittest.TestCase):
             ["v1.2.0", "v1.9.1", "v1.10.0", "v1.24.0"],
         )
 
+    def test_discover_app_specs_includes_mihome_without_hardcoding(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        specs = gen.discover_app_specs(repo_root)
+        by_key = {s.key: s for s in specs}
+        self.assertIn("mihome", by_key)
+        self.assertEqual(by_key["mihome"].package, "com.xiaomi.smarthome")
+
 
 if __name__ == "__main__":
     unittest.main()

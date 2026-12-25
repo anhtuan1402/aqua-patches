@@ -122,11 +122,27 @@ PRE_RELEASE_RE = re.compile(r"\b(beta|alpha|rc|canary|preview|dev)\b", re.IGNORE
 VERSION_TOKEN_RE = re.compile(r"\b(\d+(?:\.\d+)+(?:-[0-9A-Za-z._-]+)?)\b")
 
 
+PATCHES_DIR = Path("patches/src/main/kotlin/app/aqua/patches")
+
+
+def discover_constants_files(repo_root: Path) -> list[Path]:
+    """Discover all Constants.kt files under patches/, keeping shared/Constants.kt first."""
+    base = repo_root / PATCHES_DIR
+    if not base.is_dir():
+        return list(CONSTANTS_FILES)
+    found = sorted(p.relative_to(repo_root) for p in base.rglob("Constants.kt") if p.is_file())
+    shared = Path("patches/src/main/kotlin/app/aqua/patches/shared/Constants.kt")
+    if shared in found:
+        found.remove(shared)
+        found.insert(0, shared)
+    return found
+
+
 def parse_supported_apps(repo_root: Path) -> list[dict]:
     apps: list[dict] = []
     seen: set[str] = set()
 
-    for rel_path in CONSTANTS_FILES:
+    for rel_path in discover_constants_files(repo_root):
         path = repo_root / rel_path
         if not path.is_file():
             continue
@@ -773,9 +789,17 @@ def create_or_update_pr(
             return existing[0]["number"], existing[0]["html_url"]
         return None, None
 
-    for rel in CONSTANTS_FILES:
+    staged_files: set[str] = set()
+    for c in changed_apps:
+        rel = c.get("constants_file")
+        if rel:
+            staged_files.add(str(rel))
+    if not staged_files:
+        staged_files.update(str(rel) for rel in discover_constants_files(repo_root))
+
+    for rel in sorted(staged_files):
         if (repo_root / rel).is_file():
-            run_cmd(["git", "add", str(rel)], cwd=repo_root)
+            run_cmd(["git", "add", rel], cwd=repo_root)
 
     diff_check = run_cmd(["git", "diff", "--cached", "--quiet"], cwd=repo_root, check=False)
     if diff_check.returncode == 0:
@@ -1140,6 +1164,13 @@ def main() -> int:
                 f"- **{r['name']}** (`{r['package']}`): `{r['supported']}` → **`{r['latest']}`** ({r['source']}){dl}"
             )
 
+    try:
+        pruned = prune_resolved_issue_comments(repo, token, issue_number, rows)
+        if pruned:
+            print(f"Deleted {pruned} resolved bot comment(s) on issue #{issue_number}.")
+    except Exception as exc:
+        print(f"[warn] Failed to prune resolved issue comments: {exc}", file=sys.stderr)
+
     if comment_lines:
         gh_api(
             repo,
@@ -1153,6 +1184,80 @@ def main() -> int:
         print("No new alerts or test results to comment.")
 
     return 0
+
+
+BOT_COMMENT_PREFIXES = (
+    "🤖 **Automated compatibility test report:**",
+    "🆕 **New app version(s) detected:**",
+)
+COMMENT_BULLET_RE = re.compile(r"^- .*?\*\*([^*]+)\*\*.*?→\s*\*\*`([^`]+)`\*\*", re.MULTILINE)
+
+
+def _is_tracker_bot_comment(comment: dict) -> bool:
+    body = (comment.get("body") or "").lstrip()
+    if not any(body.startswith(prefix) for prefix in BOT_COMMENT_PREFIXES):
+        return False
+    user = comment.get("user") or {}
+    login = user.get("login")
+    if login and login != "github-actions[bot]":
+        return False
+    return True
+
+
+def prune_resolved_issue_comments(
+    repo: str,
+    token: str,
+    issue_number: int,
+    rows: list[dict],
+) -> int:
+    """Delete old bot notification comments on the tracker issue whose entries are all resolved."""
+    comments = gh_api(repo, f"/issues/{issue_number}/comments?per_page=100", token)
+    if not isinstance(comments, list) or not comments:
+        return 0
+
+    by_name = {r["name"]: r for r in rows}
+    by_pkg = {r["package"]: r for r in rows}
+
+    # Track the latest comment index per app name/package so superseded alerts/failures get cleaned up.
+    latest_idx_for_app: dict[str, int] = {}
+    parsed: list[tuple[dict, list[tuple[str, str]]]] = []
+    for idx, c in enumerate(comments):
+        if not _is_tracker_bot_comment(c):
+            continue
+        body = c.get("body") or ""
+        bullets = COMMENT_BULLET_RE.findall(body)
+        if not bullets:
+            continue
+        parsed.append((c, bullets))
+        for app_name, _ in bullets:
+            latest_idx_for_app[app_name] = len(parsed) - 1
+
+    deleted = 0
+    for p_idx, (comment, bullets) in enumerate(parsed):
+        all_resolved = True
+        for app_name, target_ver in bullets:
+            row = by_name.get(app_name)
+            if row is None:
+                # Fallback: match by package inside the bullet line if renamed.
+                body = comment.get("body") or ""
+                row = next((r for pkg, r in by_pkg.items() if pkg in body), None)
+            if row is None:
+                # App was removed from repo -> resolved.
+                continue
+            supported = row.get("supported") or ""
+            is_fixed = bool(supported) and version_tuple(supported) >= version_tuple(target_ver)
+            is_superseded = latest_idx_for_app.get(app_name, p_idx) > p_idx
+            if not (is_fixed or is_superseded):
+                all_resolved = False
+                break
+
+        if all_resolved:
+            cid = comment.get("id")
+            if cid is not None:
+                gh_api(repo, f"/issues/comments/{cid}", token, method="DELETE")
+                deleted += 1
+
+    return deleted
 
 
 if __name__ == "__main__":

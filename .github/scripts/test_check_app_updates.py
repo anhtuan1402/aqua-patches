@@ -152,6 +152,71 @@ class WorkflowTest(unittest.TestCase):
                 self.assertIn(f'version = "{version}"', updated)
                 self.assertIn(f"`{version}`", pr["body"])
 
+    def test_discover_constants_files_finds_new_app(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shared = root / "patches/src/main/kotlin/app/aqua/patches/shared/Constants.kt"
+            new_app = root / "patches/src/main/kotlin/app/aqua/patches/newapp/Constants.kt"
+            shared.parent.mkdir(parents=True)
+            new_app.parent.mkdir(parents=True)
+            shared.write_text(
+                'val COMPATIBILITY_A = Compatibility(\n    name = "A",\n'
+                '    packageName = "app.a",\n    targets = listOf(AppTarget(version = "1.0")),\n)\n',
+                encoding="utf-8",
+            )
+            new_app.write_text(
+                'internal object Constants {\n    const val PKG = "app.new"\n'
+                '    val COMPATIBILITY_NEW = Compatibility(\n        name = "New App",\n'
+                '        packageName = PKG,\n        targets = listOf(AppTarget(version = "2.0")),\n    )\n}\n',
+                encoding="utf-8",
+            )
+            apps = tracker.parse_supported_apps(root)
+            self.assertEqual([a["package"] for a in apps], ["app.a", "app.new"])
+            self.assertEqual(apps[1]["constants_file"], "patches/src/main/kotlin/app/aqua/patches/newapp/Constants.kt")
+
+    def test_prune_resolved_issue_comments(self):
+        comments = [
+            {
+                "id": 1,
+                "user": {"login": "github-actions[bot]"},
+                "body": "🆕 **New app version(s) detected:**\n\n- **AppA** (`app.a`): `1.0` → **`1.2`** (apkmirror)",
+            },
+            {
+                "id": 2,
+                "user": {"login": "github-actions[bot]"},
+                "body": "🤖 **Automated compatibility test report:**\n\n- ❌ **AppB** `2.0` → **`2.1`**: 1 patch(es) failed",
+            },
+            {
+                "id": 3,
+                "user": {"login": "human-user"},
+                "body": "🆕 **New app version(s) detected:**\n\n- **AppA** (`app.a`): `1.0` → **`1.2`** (manual note)",
+            },
+            {
+                "id": 4,
+                "user": {"login": "github-actions[bot]"},
+                "body": "🤖 **Automated compatibility test report:**\n\n- ⏳ **AppB** `2.0` → **`2.2`**: still waiting",
+            },
+        ]
+        deleted_ids = []
+
+        def fake_api(repo, path, token, method="GET", payload=None):
+            if method == "GET":
+                return comments
+            if method == "DELETE":
+                deleted_ids.append(int(path.rsplit("/", 1)[-1]))
+                return {}
+            raise AssertionError(f"Unexpected call: {method} {path}")
+
+        rows = [
+            {"name": "AppA", "package": "app.a", "supported": "1.2", "latest": "1.2"},
+            {"name": "AppB", "package": "app.b", "supported": "2.0", "latest": "2.2"},
+        ]
+        with patch.object(tracker, "gh_api", fake_api):
+            pruned = tracker.prune_resolved_issue_comments("owner/repo", "tok", 1, rows)
+
+        self.assertEqual(pruned, 2)
+        self.assertEqual(deleted_ids, [1, 2])
+
 
 if __name__ == "__main__":
     unittest.main()

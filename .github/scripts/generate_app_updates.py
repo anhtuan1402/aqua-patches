@@ -234,6 +234,67 @@ def collect_app_notes(
     return "\n".join(lines)
 
 
+PATCHES_ROOT = Path("patches/src/main/kotlin/app/aqua/patches")
+EXTENSION_ROOT = Path("extensions/extension/src/main/java/app/aqua/extension")
+
+
+def _extract_pkg_from_block(block: str, const_map: Dict[str, str]) -> str:
+    pkg_m = re.search(r'packageName\s*=\s*(?:"([^"]+)"|(\w+))', block)
+    if not pkg_m:
+        return ""
+    return pkg_m.group(1) or const_map.get(pkg_m.group(2), "")
+
+
+def discover_app_specs(repo_root: Path = Path(".")) -> Tuple[AppSpec, ...]:
+    """Return known APP_SPECS plus any newly added apps found under patches/*/Constants.kt or shared/Constants.kt."""
+    specs: List[AppSpec] = list(APP_SPECS)
+    seen_keys = {s.key for s in specs}
+    seen_pkgs = {s.package for s in specs}
+
+    patches_root = repo_root / PATCHES_ROOT
+    ext_root = repo_root / EXTENSION_ROOT
+
+    if patches_root.is_dir():
+        for constants_path in sorted(patches_root.glob("*/Constants.kt")):
+            key = constants_path.parent.name
+            if key == "shared" or key in seen_keys:
+                continue
+            text = constants_path.read_text(encoding="utf-8")
+            const_map = dict(re.findall(r'const\s+val\s+(\w+)\s*=\s*"([^"]+)"', text))
+            for block in text.split("Compatibility(")[1:]:
+                pkg = _extract_pkg_from_block(block, const_map)
+                if not pkg or pkg in seen_pkgs:
+                    continue
+                paths: List[str] = [f"{PATCHES_ROOT.as_posix()}/{key}/"]
+                if (ext_root / key).is_dir():
+                    paths.append(f"{EXTENSION_ROOT.as_posix()}/{key}/")
+                specs.append(AppSpec(key=key, package=pkg, paths=tuple(paths)))
+                seen_keys.add(key)
+                seen_pkgs.add(pkg)
+                break
+
+    shared_constants = repo_root / SHARED_CONSTANTS_PATH
+    if shared_constants.is_file():
+        text = shared_constants.read_text(encoding="utf-8")
+        const_map = dict(re.findall(r'const\s+val\s+(\w+)\s*=\s*"([^"]+)"', text))
+        for match in re.finditer(r'\bval\s+(COMPATIBILITY_(\w+))\s*=\s*Compatibility\s*\(', text):
+            symbol = match.group(1)
+            raw_key = match.group(2).lower().replace("_", "")
+            block = extract_compatibility_block(text, symbol)
+            pkg = _extract_pkg_from_block(block, const_map)
+            if not pkg or pkg in seen_pkgs:
+                continue
+            key = raw_key if raw_key not in seen_keys else pkg.split(".")[-1].lower()
+            paths = [f"{PATCHES_ROOT.as_posix()}/{key}/"]
+            if (ext_root / key).is_dir():
+                paths.append(f"{EXTENSION_ROOT.as_posix()}/{key}/")
+            specs.append(AppSpec(key=key, package=pkg, paths=tuple(paths), constants_symbol=symbol))
+            seen_keys.add(key)
+            seen_pkgs.add(pkg)
+
+    return tuple(specs)
+
+
 def update_manifest(
     existing: Optional[dict],
     version: str,
@@ -242,6 +303,10 @@ def update_manifest(
     updated_at: Optional[str] = None,
 ) -> dict:
     norm_version = normalize_version(version)
+    timestamp = updated_at
+    if timestamp is None:
+        timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+
     changed_files = changed_files_between(old_ref, new_ref)
     old_constants = (
         git_show_file(old_ref, SHARED_CONSTANTS_PATH)
@@ -258,8 +323,9 @@ def update_manifest(
     if existing and isinstance(existing.get("apps"), dict):
         prev_apps = dict(existing["apps"])
 
+    specs = discover_app_specs()
     apps_out: Dict[str, dict] = {}
-    for spec in APP_SPECS:
+    for spec in specs:
         path_hit, compat_hit = app_changed(spec, changed_files, old_constants, new_constants)
         prev_entry = prev_apps.get(spec.key)
         if path_hit or compat_hit or prev_entry is None:
