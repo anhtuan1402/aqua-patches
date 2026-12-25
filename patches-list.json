@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.25.1",
+  "version": "1.25.2",
   "patches": [
     {
       "name": "60s video recording",
@@ -238,6 +238,33 @@
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Bypass App Integrity Check",
+      "description": "Prevents Xiaomi Home from quitting after 3 seconds when the APK signature integrity check fails on re-signed builds.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.xiaomi.smarthome",
+          "name": "Xiaomi Home",
+          "description": null,
+          "apkFileType": "APK",
+          "appIconColor": "#32BAC0",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "11.6.501",
+              "versionCodes": null,
+              "isExperimental": true,
+              "minSdk": null,
               "description": null
             }
           ]
@@ -2598,20 +2625,6 @@
               "isExperimental": true,
               "minSdk": null,
               "description": null
-            },
-            {
-              "version": "11.10.703",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": null,
-              "description": null
-            },
-            {
-              "version": null,
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": null,
-              "description": null
             }
           ]
         }
@@ -2676,20 +2689,6 @@
           "targets": [
             {
               "version": "11.6.501",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": null,
-              "description": null
-            },
-            {
-              "version": "11.10.703",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": null,
-              "description": null
-            },
-            {
-              "version": null,
               "versionCodes": null,
               "isExperimental": true,
               "minSdk": null,

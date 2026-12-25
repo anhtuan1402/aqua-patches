@@ -97,7 +97,7 @@ Nếu patch trên máy tính, tải file `.mpp` tại [Releases](https://github.
 ## 🩹 Patches List / Danh sách Patch
 
 <!-- PATCHES_START -->
-> **[v1.25.1](https://github.com/anhtuan1402/aqua-patches/releases/tag/v1.25.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**73 patches** across **7 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.25.2](https://github.com/anhtuan1402/aqua-patches/releases/tag/v1.25.2)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**74 patches** across **7 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
@@ -106,7 +106,7 @@ Nếu patch trên máy tính, tải file `.mpp` tại [Releases](https://github.
 | 3 | <img src="https://publicmetadata.co.uk/com.google.android.inputmethod.latin" width="24" height="24" align="absmiddle" alt=""> [**Gboard**](PATCHES.md#gboard-comgoogleandroidinputmethodlatin) | 4 | `18.8.4.1022711984-release-arm64-v8a`, `18.8.3.1022711984-release-arm64-v8a` | [`com.google.android.inputmethod.latin`](https://play.google.com/store/apps/details?id=com.google.android.inputmethod.latin) |
 | 4 | <img src="https://publicmetadata.co.uk/com.locket.Locket" width="24" height="24" align="absmiddle" alt=""> [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 10 | `2.6.2`, `2.5.2` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
 | 5 | <img src="https://publicmetadata.co.uk/com.facebook.orca" width="24" height="24" align="absmiddle" alt=""> [**Messenger**](PATCHES.md#messenger-comfacebookorca) | 18 | `591.1.0.72.94`, `590.0.0.61.199`, `589.0.0.118.98` | [`com.facebook.orca`](https://play.google.com/store/apps/details?id=com.facebook.orca) |
-| 6 | <img src="https://publicmetadata.co.uk/com.xiaomi.smarthome" width="24" height="24" align="absmiddle" alt=""> [**Xiaomi Home**](PATCHES.md#xiaomi-home-comxiaomismarthome) | 2 | `experimental 11.6.501`, `experimental 11.10.703` | [`com.xiaomi.smarthome`](https://play.google.com/store/apps/details?id=com.xiaomi.smarthome) |
+| 6 | <img src="https://publicmetadata.co.uk/com.xiaomi.smarthome" width="24" height="24" align="absmiddle" alt=""> [**Xiaomi Home**](PATCHES.md#xiaomi-home-comxiaomismarthome) | 3 | `experimental 11.6.501` | [`com.xiaomi.smarthome`](https://play.google.com/store/apps/details?id=com.xiaomi.smarthome) |
 | 7 | <img src="https://publicmetadata.co.uk/com.zing.zalo" width="24" height="24" align="absmiddle" alt=""> [**Zalo**](PATCHES.md#zalo-comzingzalo) | 24 | `26.12.02`, `26.12.01`, `26.11.01` | [`com.zing.zalo`](https://play.google.com/store/apps/details?id=com.zing.zalo) |
 <!-- PATCHES_END -->
 

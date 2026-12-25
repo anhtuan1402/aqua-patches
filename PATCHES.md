@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.25.1** (`main`) · **73 patches** across **7 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.25.2** (`main`) · **74 patches** across **7 apps** · back to [README](README.md)
 
 ---
 
@@ -110,10 +110,11 @@
 
 <img src="https://publicmetadata.co.uk/com.xiaomi.smarthome" width="48" height="48" alt="">
 
-**Supported versions:** `experimental 11.6.501` `experimental 11.10.703`
+**Supported versions:** `experimental 11.6.501`
 
 | Patch | Details |
 |---|---|
+| **Bypass App Integrity Check** | Prevents Xiaomi Home from quitting after 3 seconds when the APK signature integrity check fails on re-signed builds. |
 | **Suppress Region Mismatch Dialog** | Automatically dismisses the incompatible server/location warning dialog without forcing a server switch. |
 | **Unlock China Devices in All Regions** | Merges Mainland China devices and developer entries into all other regions (SG/VN/DE/US/RU/IN) and keeps them across online config syncs (Vevs-style single-app setup). Note: devices with hard server-side region locks still require China Mainland server. |
 
