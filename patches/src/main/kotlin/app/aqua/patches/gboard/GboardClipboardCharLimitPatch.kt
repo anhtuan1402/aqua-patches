@@ -7,7 +7,11 @@ import app.morphe.patcher.patch.patch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstructions
+import app.morphe.patcher.patch.classDefByOrNull
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
 private const val FLAG_NAME = "text_clip_item_char_limit"
@@ -21,7 +25,7 @@ private const val RUNTIME_CLASS =
 @Suppress("unused")
 val gboardClipboardCharLimitPatch = patch(
     name = "Clipboard Custom Character Limit",
-    description = "Overrides Gboard's text_clip_item_char_limit flag using the limit configured in Aqua Settings inside Gboard.",
+    description = "Configure clip length, history expiry and preview lines in Aqua Settings where supported.",
     default = true,
 ) {
     compatibleWith(Constants.COMPATIBILITY_GBOARD)
@@ -45,9 +49,10 @@ val gboardClipboardCharLimitPatch = patch(
                         if (ref.string != FLAG_NAME) continue
 
                         // Look ahead for the sput-* storing the created flag object, or direct return.
-                        val limit = minOf(insns.size, i + 8)
+                        val limit = minOf(insns.size, i + 16)
                         for (j in i + 1 until limit) {
                             val next = insns[j]
+                            if (next.opcode == Opcode.CONST_STRING || next.opcode == Opcode.CONST_STRING_JUMBO) break
                             if (next.opcode == Opcode.SPUT_OBJECT) {
                                 val fRef = (next as? ReferenceInstruction)?.reference?.toString()
                                 if (fRef != null) flagFieldTargets.add(fRef)
@@ -78,7 +83,7 @@ val gboardClipboardCharLimitPatch = patch(
                     method.addInstructions(
                         retIdx,
                         """
-                            invoke-static {v$reg, v${reg + 1}}, $RUNTIME_CLASS->resolveCharLimit(J)J
+                            invoke-static/range {v$reg .. v${reg + 1}}, $RUNTIME_CLASS->resolveCharLimit(J)J
                             move-result-wide v$reg
                         """.trimIndent(),
                     )
@@ -112,7 +117,7 @@ val gboardClipboardCharLimitPatch = patch(
                         mutableMethod.addInstructions(
                             retIdx,
                             """
-                                invoke-static {v$reg, v${reg + 1}}, $RUNTIME_CLASS->resolveCharLimit(J)J
+                                invoke-static/range {v$reg .. v${reg + 1}}, $RUNTIME_CLASS->resolveCharLimit(J)J
                                 move-result-wide v$reg
                             """.trimIndent(),
                         )
@@ -122,24 +127,71 @@ val gboardClipboardCharLimitPatch = patch(
             }
         }
 
-        // Also hook Gboard's standard flag getter if a class holds the static flag string directly.
-        if (patchedCount == 0) {
-            classDefForEach { classDef ->
-                for (method in classDef.methods) {
-                    if (method.returnType != "Ljava/lang/Object;" && method.returnType != "Ljava/lang/Long;") continue
-                    val insns = method.implementation?.instructions?.toList() ?: continue
-                    val hasFlagAndLongValue = insns.any { ins ->
-                        ins is ReferenceInstruction &&
-                            ins.reference is StringReference &&
-                            (ins.reference as StringReference).string == FLAG_NAME
-                    } && insns.any { ins ->
-                        ins is ReferenceInstruction &&
-                            ins.reference is MethodReference &&
-                            ins.reference.toString() == "Ljava/lang/Long;->valueOf(J)Ljava/lang/Long;"
-                    }
-                    if (!hasFlagAndLongValue) continue
-                    // Safe no-op log marker: target uses boxed factory; avoid corrupting unknown register layout.
+
+        // Check the clipboard-specific class shapes before using any obfuscated member.
+        fun hasField(type: String, name: String, fieldType: String) =
+            classDefByOrNull { it.type == type }?.fields?.any { it.name == name && it.type == fieldType } == true
+
+        fun find(type: String, name: String, result: String, vararg params: String): MutableMethod? {
+            if (classDefByOrNull { it.type == type } == null) return null
+            return mutableClassDefBy(type).methods.singleOrNull {
+                it.name == name && it.returnType == result && it.implementation != null &&
+                    !AccessFlags.STATIC.isSet(it.accessFlags) &&
+                    it.parameterTypes.map(CharSequence::toString) == params.toList()
+            }
+        }
+
+        val runtime = mutableClassDefBy(RUNTIME_CLASS)
+        fun enable(name: String) {
+            runtime.methods.single { it.name == name }.replaceInstructions(0, "const/4 v0, 0x1\nreturn v0")
+        }
+        if (patchedCount > 0) enable("hasLength")
+
+        val context = "Landroid/content/Context;"
+        val keyboard = "Lcom/google/android/apps/inputmethod/libs/clipboard/ClipboardKeyboard;"
+        val loader = find("Lfrc;", "call", "Ljava/lang/Object;")
+        val prune = find("Lfsl;", "h", "V")
+        if (loader != null && prune != null &&
+            hasField("Lfrc;", "a", "Lfrd;") && hasField("Lfrd;", "b", context) &&
+            hasField("Lfsl;", "b", context) && hasField("Lfsl;", "f", "Ljava/util/concurrent/atomic/AtomicInteger;") &&
+            find("Lfsl;", "onPrimaryClipChanged", "V") != null
+        ) {
+            // Change only the duration, leaving Gboard's manual deletion, pin and capacity logic intact.
+            val targets = listOf(loader, prune).mapNotNull { method ->
+                val code = method.implementation!!.instructions.toList()
+                val index = code.indices.singleOrNull { i ->
+                    val op = code[i]
+                    op.opcode in setOf(Opcode.CONST_WIDE_32, Opcode.CONST_WIDE) &&
+                        (op as? WideLiteralInstruction)?.wideLiteral in listOf(3600000L, -3600000L)
+                } ?: return@mapNotNull null
+                Triple(method, index, (code[index] as OneRegisterInstruction).registerA)
+            }
+            if (targets.size == 2) {
+                for ((method, index, reg) in targets) {
+                    method.addInstructions(index + 1, """
+                        invoke-static/range {v$reg .. v${reg + 1}}, $RUNTIME_CLASS->duration(J)J
+                        move-result-wide v$reg
+                    """.trimIndent())
+                    method.addInstructions(0, "invoke-static/range {p0 .. p0}, $RUNTIME_CLASS->initOwner(Ljava/lang/Object;)V")
                 }
+                enable("hasRetention")
+            }
+        }
+
+        val bind = find("Lfsc;", "p", "V", "Lku;", "I")
+        if (bind != null && hasField(keyboard, "c", "Lfsc;") &&
+            hasField("Lfsa;", "t", "Landroid/widget/TextView;") && hasField("Lfsc;", "e", context)) {
+            val code = bind.implementation!!.instructions.toList()
+            val exits = code.indices.filter { code[it].opcode == Opcode.RETURN_VOID }
+            // Only use the incoming holder if the method never overwrites its register.
+            val holder = bind.implementation!!.registerCount - 2
+            if (exits.isNotEmpty() && code.none {
+                    it.opcode.setsRegister() && (it as? OneRegisterInstruction)?.registerA == holder
+                }) {
+                for (index in exits.asReversed()) {
+                    bind.addInstructions(index, "invoke-static/range {p0 .. p1}, $RUNTIME_CLASS->preview(Ljava/lang/Object;Ljava/lang/Object;)V")
+                }
+                enable("hasPreview")
             }
         }
     }
