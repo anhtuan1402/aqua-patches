@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.25.2** (`main`) · **74 patches** across **7 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.25.3** (`main`) · **74 patches** across **7 apps** · back to [README](README.md)
 
 ---
 
@@ -8,7 +8,7 @@
 
 <img src="https://publicmetadata.co.uk/com.block.juggle" width="48" height="48" alt="">
 
-**Supported versions:** `11.2.4` `11.2.2` `10.4.5`
+**Supported versions:** `11.2.5` `11.2.4` `11.2.2` `10.4.5`
 
 | Patch | Details |
 |---|---|

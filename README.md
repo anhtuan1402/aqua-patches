@@ -97,11 +97,11 @@ Nếu patch trên máy tính, tải file `.mpp` tại [Releases](https://github.
 ## 🩹 Patches List / Danh sách Patch
 
 <!-- PATCHES_START -->
-> **[v1.25.2](https://github.com/anhtuan1402/aqua-patches/releases/tag/v1.25.2)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**74 patches** across **7 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.25.3](https://github.com/anhtuan1402/aqua-patches/releases/tag/v1.25.3)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**74 patches** across **7 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
-| 1 | <img src="https://publicmetadata.co.uk/com.block.juggle" width="24" height="24" align="absmiddle" alt=""> [**Block Blast!**](PATCHES.md#block-blast-comblockjuggle) | 2 | `11.2.4`, `11.2.2`, `10.4.5` | [`com.block.juggle`](https://play.google.com/store/apps/details?id=com.block.juggle) |
+| 1 | <img src="https://publicmetadata.co.uk/com.block.juggle" width="24" height="24" align="absmiddle" alt=""> [**Block Blast!**](PATCHES.md#block-blast-comblockjuggle) | 2 | `11.2.5`, `11.2.4`, `11.2.2`, `10.4.5` | [`com.block.juggle`](https://play.google.com/store/apps/details?id=com.block.juggle) |
 | 2 | <img src="https://publicmetadata.co.uk/com.facebook.katana" width="24" height="24" align="absmiddle" alt=""> [**Facebook**](PATCHES.md#facebook-comfacebookkatana) | 13 | `591.1.0.61.56`, `590.1.0.55.111`, `590.0.0.3.111` | [`com.facebook.katana`](https://play.google.com/store/apps/details?id=com.facebook.katana) |
 | 3 | <img src="https://publicmetadata.co.uk/com.google.android.inputmethod.latin" width="24" height="24" align="absmiddle" alt=""> [**Gboard**](PATCHES.md#gboard-comgoogleandroidinputmethodlatin) | 4 | `18.8.4.1022711984-release-arm64-v8a`, `18.8.3.1022711984-release-arm64-v8a` | [`com.google.android.inputmethod.latin`](https://play.google.com/store/apps/details?id=com.google.android.inputmethod.latin) |
 | 4 | <img src="https://publicmetadata.co.uk/com.locket.Locket" width="24" height="24" align="absmiddle" alt=""> [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 10 | `2.6.2`, `2.5.2` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |

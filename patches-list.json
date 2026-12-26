@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.25.2",
+  "version": "1.25.3",
   "patches": [
     {
       "name": "60s video recording",
@@ -2496,6 +2496,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "11.2.5",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 25,
+              "description": "Android 7.1+ (XAPK)"
+            },
+            {
               "version": "11.2.4",
               "versionCodes": null,
               "isExperimental": false,
@@ -2774,6 +2781,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "11.2.5",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 25,
+              "description": "Android 7.1+ (XAPK)"
+            },
             {
               "version": "11.2.4",
               "versionCodes": null,
