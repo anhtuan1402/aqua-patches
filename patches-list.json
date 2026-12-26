@@ -53,10 +53,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -137,10 +139,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -371,10 +375,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -670,10 +676,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -795,10 +803,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -1111,10 +1121,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -1188,10 +1200,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -1518,10 +1532,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -1725,10 +1741,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -1809,10 +1827,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -1968,10 +1988,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -2243,10 +2265,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",
@@ -2286,10 +2310,12 @@
           "targets": [
             {
               "version": "591.1.0.61.56",
-              "versionCodes": null,
+              "versionCodes": {
+                "ARM64_V8A": 708120120
+              },
               "isExperimental": false,
               "minSdk": 30,
-              "description": "Android 11+ (uncompressed DEX)"
+              "description": "Android 11+ (arm64-v8a, 160-640dpi, APKM)"
             },
             {
               "version": "590.1.0.55.111",

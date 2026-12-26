@@ -38,8 +38,9 @@ object Constants {
         targets = listOf(
             AppTarget(
                 version = "591.1.0.61.56",
+                versionCodes = mapOf(SupportedAbi.ARM64_V8A to 708120120),
                 minSdk = 30,
-                description = "Android 11+ (uncompressed DEX)",
+                description = "Android 11+ (arm64-v8a, 160-640dpi, APKM)",
             ),
             AppTarget(
                 version = "590.1.0.55.111",
