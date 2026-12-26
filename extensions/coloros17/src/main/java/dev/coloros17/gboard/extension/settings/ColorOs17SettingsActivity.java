@@ -438,7 +438,9 @@ public final class ColorOs17SettingsActivity extends Activity {
         }
         if (!retention || !preview || !AquaClipboardRuntime.hasLength()) {
             TextView note = new TextView(this);
-            note.setText("Unavailable on this build or patch selection:"
+            note.setText(!AquaClipboardRuntime.isInstalled()
+                    ? "Enable Clipboard Custom Character Limit in Morphe and patch Gboard again."
+                    : "Unsupported on this Gboard build:"
                     + (!retention ? " history expiry." : "")
                     + (!preview ? " preview lines." : "")
                     + (!AquaClipboardRuntime.hasLength() ? " character limit." : "")

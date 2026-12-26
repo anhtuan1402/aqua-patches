@@ -18,7 +18,7 @@ public final class ClipboardPolicyTest {
             }
         }
         if (AquaClipboardRuntime.adjust(5000,true,0,now)!=5000) throw new AssertionError();
-        if (AquaClipboardRuntime.duration(3600000)!=3600000) throw new AssertionError();
+        if (AquaClipboardRuntime.expiry(null)!=0) throw new AssertionError();
         System.out.println((checks+2)+" policy checks passed");
     }
 }

@@ -2,7 +2,7 @@ package dev.coloros17.gboard.extension.runtime;
 
 import android.content.Context;
 import android.widget.TextView;
-import java.lang.reflect.Field;
+
 import java.util.WeakHashMap;
 import dev.coloros17.gboard.extension.theme.ColorOs17Prefs;
 
@@ -13,6 +13,7 @@ public final class AquaClipboardRuntime {
     private AquaClipboardRuntime() {}
 
     // Markers changed at patch time only after all required injection sites match.
+    public static boolean isInstalled() { return false; }
     public static boolean hasLength() { return false; }
     public static boolean hasRetention() { return false; }
     public static boolean hasPreview() { return false; }
@@ -21,26 +22,12 @@ public final class AquaClipboardRuntime {
         if (context != null && app == null) app = context.getApplicationContext();
     }
 
-    private static Object field(Object owner, String name) throws ReflectiveOperationException {
-        Field f = owner.getClass().getDeclaredField(name);
-        f.setAccessible(true);
-        return f.get(owner);
-    }
-
-    public static void initOwner(Object receiver) {
-        if (app != null || receiver == null) return;
-        try {
-            Object owner = "frc".equals(receiver.getClass().getName()) ? field(receiver, "a") : receiver;
-            setAppContext((Context)field(owner, "b"));
-        } catch (ReflectiveOperationException | RuntimeException ignored) {}
-    }
-
     private static ColorOs17Prefs.Config settings() {
         Context ctx = app;
         return ctx != null && ColorOs17Prefs.isUserUnlocked(ctx) ? ColorOs17Prefs.snapshot(ctx) : null;
     }
 
-    public static long resolveCharLimit(long stock) {
+    public static int length(int stock) {
         try {
             ColorOs17Prefs.Config c = settings();
             if (c != null && c.clipboardLimitEnabled && c.clipboardCharLimit > 0) return c.clipboardCharLimit;
@@ -55,20 +42,21 @@ public final class AquaClipboardRuntime {
         return stock < 0 ? -millis : millis;
     }
 
-    public static long duration(long stock) {
+    public static long expiry(Context context) {
         try {
+            setAppContext(context);
             ColorOs17Prefs.Config c = settings();
-            if (c != null) return adjust(stock, c.clipboardEnhanceEnabled, c.clipboardRetentionHours, System.currentTimeMillis());
+            if (c != null && c.clipboardEnhanceEnabled) {
+                return adjust(3600000L, true, c.clipboardRetentionHours, System.currentTimeMillis());
+            }
         } catch (RuntimeException ignored) {}
-        return stock;
+        return 0L; // Use Gboard's original preference, which may differ from one hour.
     }
 
-    public static void preview(Object adapter, Object holder) {
-        if (holder == null || !"fsa".equals(holder.getClass().getName())) return;
+    public static void preview(TextView text) {
+        if (text == null) return;
         try {
-            if (app == null) setAppContext((Context)field(adapter, "e"));
-            TextView text = (TextView)field(holder, "t");
-            if (text == null) return;
+            setAppContext(text.getContext());
             ColorOs17Prefs.Config c = settings();
             if (c != null && c.clipboardEnhanceEnabled) {
                 if (!originalLines.containsKey(text)) originalLines.put(text, text.getMaxLines());
@@ -77,6 +65,6 @@ public final class AquaClipboardRuntime {
                 Integer old = originalLines.remove(text);
                 if (old != null) text.setMaxLines(old < 0 ? Integer.MAX_VALUE : old);
             }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        } catch (RuntimeException ignored) {}
     }
 }
