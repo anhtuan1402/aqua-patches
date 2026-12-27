@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.25.9** (`main`) · **75 patches** across **7 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.26.0** (`main`) · **75 patches** across **7 apps** · back to [README](README.md)
 
 ---
 
@@ -152,6 +152,6 @@
 | **Unlock original quality photos** | Unlocks sending original-quality photos without requiring a zCloud subscription when enabled in Aqua Settings. |
 | **Unlock zStyle** | Unlock ZStyle features. Does not unlock the profile customization feature exclusive to ZStyle (server side checks). |
 | **View online status privately** | Hide your activity and show confirmed current-online status in the individual chat header when available. |
-| **Đổi biểu tượng Zalo** | Chọn biểu tượng gốc, Thiên nhiên, Glitch, Pixel hoặc ảnh cá nhân. Đồng bộ biểu tượng màn hình mở và thông báo theo lựa chọn. |
+| **Đổi biểu tượng Zalo** | Chọn biểu tượng gốc, Thiên nhiên, Glitch, Pixel, Đại dương, Hoàng hôn, Đêm khuya, Hoa anh đào, Đơn sắc hoặc ảnh cá nhân. Đồng bộ biểu tượng màn hình mở và thông báo theo lựa chọn. |
 
 ---

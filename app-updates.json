@@ -1,11 +1,11 @@
 {
-  "updated_at": "2026-12-27T13:42:56",
-  "bundle_version": "1.25.9",
+  "updated_at": "2026-12-27T14:07:08",
+  "bundle_version": "1.26.0",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
-      "version": "1.25.0",
-      "notes": "* fix: show patch update popup only when the app has changes (534b741)\n* fix: reduce Android UI overhead and make patch updates reliable (2ce4560)"
+      "version": "1.26.0",
+      "notes": "* feat(zalo): add five adaptive launcher icons and a preview grid (dbff410)"
     },
     "facebook": {
       "package": "com.facebook.katana",
