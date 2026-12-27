@@ -12,7 +12,7 @@ import java.lang.ref.WeakReference;
 
 /** Hooks run on the IME main thread. Do not retain the service between input sessions. */
 public final class StickerPanel {
-    private static WeakReference<View> active = new WeakReference<>(null);
+    private static PopupWindow active;
     private static WeakReference<InputMethodService> current = new WeakReference<>(null);
 
     public static String id() { return "aqua_personal_stickers"; }
@@ -26,39 +26,62 @@ public final class StickerPanel {
 
     public static Runnable action() { return StickerPanel::open; }
 
-    private static WeakReference<View> surface = new WeakReference<>(null);
-    private static final int[] position = new int[2];
+    private static final String HOLDER =
+            "com.google.android.libraries.inputmethod.keyboard.impl.KeyboardViewHolder";
 
     public static android.graphics.drawable.Icon icon() {
         return StickerMark.icon();
     }
 
-    public static void keyboard(View view) {
-        if (surface.get() != view) surface = new WeakReference<>(view);
+    // Header, candidates and body share a class. Select the largest visible holder.
+    // Never substitute the IME window or InputView: either can cover the display.
+    private static View body(View view, View best) {
+        if (!view.isShown() || view.getAlpha() <= 0f) return best;
+        if (HOLDER.equals(view.getClass().getName())) {
+            if (view.getWidth() > 0 && (best == null || view.getHeight() > best.getHeight())) return view;
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) best = body(group.getChildAt(i), best);
+        }
+        return best;
     }
 
-    public static void touchBounds(InputMethodService.Insets insets) {
-        View tray = active.get();
-        if (tray == null || !tray.isShown() || tray.getWidth() <= 0 || tray.getHeight() <= 0) return;
-        if (insets.touchableInsets == InputMethodService.Insets.TOUCHABLE_INSETS_REGION) {
-            tray.getLocationInWindow(position);
-            insets.touchableRegion.op(position[0], position[1], position[0] + tray.getWidth(),
-                    position[1] + tray.getHeight(), android.graphics.Region.Op.UNION);
-        }
+    static int trayHeight(int visibleHeight, int screenHeight, int maxHeight) {
+        return Math.min(visibleHeight, Math.min(screenHeight / 2, maxHeight));
     }
 
     private static void open() {
         InputMethodService ime = current.get();
         if (ime == null || !allowed(ime) || ime.getWindow() == null) return;
         Window window = ime.getWindow().getWindow();
-        if (window == null || !(window.getDecorView() instanceof FrameLayout)) return;
-        FrameLayout root = (FrameLayout) window.getDecorView();
+        if (window == null) return;
+        View root = window.getDecorView();
+        closeTray();
+        locate(ime, root, 8);
+    }
+
+    private static void locate(InputMethodService ime, View root, int retries) {
         root.postOnAnimation(() -> {
-            View keys = surface.get();
-            if (current.get() != ime || !allowed(ime) || keys == null || !keys.isShown()
-                    || keys.getRootView() != root || keys.getHeight() <= 0 || keys.getWidth() <= 0) return;
-            showTray(ime, root, keys);
+            if (current.get() != ime || !root.isAttachedToWindow() || !allowed(ime) || active != null) return;
+            View keys = body(root, null);
+            android.graphics.Rect visible = new android.graphics.Rect();
+            if (keys == null || !keys.getLocalVisibleRect(visible) ||
+                    visible.height() < StickerTray.dp(ime, 96)) {
+                // The tools panel may still be closing during the first frame.
+                if (retries > 0) locate(ime, root, retries - 1);
+                else Toast.makeText(ime, "Aqua Stickers · " + (vi(ime)
+                        ? "Hãy mở lại khi hàng phím hiện ra" : "Reopen when the keys are visible"),
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int height = trayHeight(visible.height(), ime.getResources().getDisplayMetrics().heightPixels,
+                    StickerTray.dp(ime, 320));
+            showTray(ime, keys, visible, height);
         });
+    }
+
+    private static boolean vi(Context context) {
+        return "vi".equals(context.getResources().getConfiguration().getLocales().get(0).getLanguage());
     }
 
     public static void attach(InputMethodService ime) {
@@ -73,11 +96,9 @@ public final class StickerPanel {
     }
 
     private static void closeTray() {
-        View previous = active.get();
-        if (previous != null && previous.getParent() instanceof ViewGroup) {
-            ((ViewGroup) previous.getParent()).removeView(previous);
-        }
-        active.clear();
+        PopupWindow previous = active;
+        active = null;
+        if (previous != null && previous.isShowing()) previous.dismiss();
     }
 
     private static boolean allowed(InputMethodService ime) {
@@ -92,52 +113,45 @@ public final class StickerPanel {
                 && variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
     }
 
-    private static void showTray(InputMethodService ime, FrameLayout root, View keys) {
-        closeTray();
-        StickerTray tray = new StickerTray(ime, StickerPanel::closeTray,
-                () -> ime.startActivity(new Intent(ime, StickerActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)),
+    private static void showTray(InputMethodService ime, View keys, android.graphics.Rect area, int height) {
+        StickerTray tray = new StickerTray(ime, StickerPanel::closeTray, () -> pick(ime),
                 file -> insert(ime, file, StickerPanel::closeTray));
-        // Use a direct child of the IME decor so Gboard's gesture handlers never
-        // intercept the grid. Keep layout independent of the underlying key rows.
-        tray.setElevation(StickerTray.dp(ime, 12));
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(keys.getWidth(), keys.getHeight(),
-                Gravity.TOP | Gravity.LEFT);
-        ViewTreeObserver.OnGlobalLayoutListener align = () -> {
-            if (!keys.isShown() || keys.getRootView() != root || !tray.isAttachedToWindow()) {
-                if (active.get() == tray) closeTray();
-                return;
-            }
-            keys.getLocationInWindow(position);
-            int left = position[0] - root.getPaddingLeft();
-            int top = position[1] - root.getPaddingTop();
-            if (params.leftMargin == left && params.topMargin == top &&
-                    params.width == keys.getWidth() && params.height == keys.getHeight()) return;
-            params.leftMargin = left;
-            params.topMargin = top;
-            params.width = keys.getWidth();
-            params.height = keys.getHeight();
-            tray.setLayoutParams(params);
-        };
-        tray.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            public void onViewAttachedToWindow(View v) {
-                root.getViewTreeObserver().addOnGlobalLayoutListener(align);
-            }
-            public void onViewDetachedFromWindow(View v) {
-                if (root.getViewTreeObserver().isAlive())
-                    root.getViewTreeObserver().removeOnGlobalLayoutListener(align);
-            }
+        // A touchable IME subwindow gets its own input channel. Gboard's gesture
+        // dispatch and the host app cannot receive taps inside this rectangle.
+        PopupWindow popup = new PopupWindow(tray, area.width(), height, false);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+        popup.setTouchable(true);
+        popup.setOutsideTouchable(true);
+        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        popup.setAnimationStyle(0);
+        popup.setOnDismissListener(() -> {
+            if (active == popup) active = null;
         });
-        keys.getLocationInWindow(position);
-        params.leftMargin = position[0] - root.getPaddingLeft();
-        params.topMargin = position[1] - root.getPaddingTop();
-        active = new WeakReference<>(tray);
-        root.addView(tray, params);
+        active = popup;
+        try {
+            // Anchor at the bottom of the visible keys, including in one-handed mode.
+            popup.showAsDropDown(keys, area.left, area.bottom - keys.getHeight() - height, Gravity.LEFT);
+        } catch (WindowManager.BadTokenException | IllegalStateException e) {
+            closeTray();
+            Toast.makeText(ime, vi(ime) ? "Không mở được bảng sticker" : "Could not open stickers",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static void pick(InputMethodService ime) {
+        closeTray();
+        try {
+            ime.startActivity(new Intent(ime, StickerActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+        } catch (ActivityNotFoundException | SecurityException blocked) {
+            Toast.makeText(ime, vi(ime) ? "Không mở được trình chọn ảnh" : "Cannot open image picker",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     static void refresh() {
-        View tray = active.get();
-        if (tray instanceof StickerTray) ((StickerTray) tray).refresh();
+        if (active != null && active.getContentView() instanceof StickerTray)
+            ((StickerTray) active.getContentView()).refresh();
     }
 
     private static void insert(InputMethodService ime, File file, Runnable close) {

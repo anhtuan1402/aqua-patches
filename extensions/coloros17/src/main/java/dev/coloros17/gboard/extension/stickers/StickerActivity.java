@@ -15,10 +15,20 @@ public final class StickerActivity extends Activity {
             if (state.getBoolean("saving")) finish();
             return;
         }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            try {
+                startActivityForResult(new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+                        .setType("image/*").putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX,
+                                Math.min(50, android.provider.MediaStore.getPickImagesMaxLimit())), 42);
+                return;
+            } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException unavailable) {
+                // Some system images ship without a compatible photo picker.
+            }
+        }
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 42);
-        } catch (ActivityNotFoundException e) {
+        } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, vietnamese() ? "Không có trình chọn ảnh" : "Image picker unavailable",
                     Toast.LENGTH_SHORT).show();
             finish();

@@ -4,7 +4,6 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import app.morphe.patcher.patch.document
@@ -85,21 +84,6 @@ val gboardPersonalStickersPatch = patch(
         while (service.superclass != "Landroid/inputmethodservice/InputMethodService;") {
             service = mutableClassDefBy(requireNotNull(service.superclass))
         }
-        // Capture the actual keyboard surface used by Gboard to compute touch bounds.
-        // InputView itself may span the app window, including the transparent area above the keys.
-        val insets = service.methods.single { it.name == "onComputeInsets" && it.parameterTypes.size == 1 }
-        val layout = insets.implementation!!.instructions.toList()
-        val root = layout.indices.single { i ->
-            (layout[i] as? ReferenceInstruction)?.reference?.toString() ==
-                "Landroid/view/View;->getRootView()Landroid/view/View;" &&
-                layout[i - 1].opcode == Opcode.IF_EQZ && layout[i - 2].opcode == Opcode.IGET_OBJECT
-        }
-        val anchor = (layout[root] as FiveRegisterInstruction).registerC
-        val done = layout.indices.single { layout[it].opcode == Opcode.RETURN_VOID }
-        insets.addInstructions(done,
-            "invoke-static/range {p1 .. p1}, ${panel}->touchBounds(Landroid/inputmethodservice/InputMethodService\$Insets;)V")
-        insets.addInstructions(root,
-            "invoke-static/range {v$anchor .. v$anchor}, ${panel}->keyboard(Landroid/view/View;)V")
         fun hook(name: String, signature: String, callback: String) {
             val method = service.methods.single {
                 it.name == name && it.parameterTypes.joinToString("") == signature && it.returnType == "V"
