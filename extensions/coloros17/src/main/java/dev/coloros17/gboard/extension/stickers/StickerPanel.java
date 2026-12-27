@@ -26,13 +26,39 @@ public final class StickerPanel {
 
     public static Runnable action() { return StickerPanel::open; }
 
+    private static WeakReference<View> surface = new WeakReference<>(null);
+    private static final int[] position = new int[2];
+
+    public static android.graphics.drawable.Icon icon() {
+        return StickerMark.icon();
+    }
+
+    public static void keyboard(View view) {
+        if (surface.get() != view) surface = new WeakReference<>(view);
+    }
+
+    public static void touchBounds(InputMethodService.Insets insets) {
+        View tray = active.get();
+        if (tray == null || !tray.isShown() || tray.getWidth() <= 0 || tray.getHeight() <= 0) return;
+        if (insets.touchableInsets == InputMethodService.Insets.TOUCHABLE_INSETS_REGION) {
+            tray.getLocationInWindow(position);
+            insets.touchableRegion.op(position[0], position[1], position[0] + tray.getWidth(),
+                    position[1] + tray.getHeight(), android.graphics.Region.Op.UNION);
+        }
+    }
+
     private static void open() {
         InputMethodService ime = current.get();
         if (ime == null || !allowed(ime) || ime.getWindow() == null) return;
         Window window = ime.getWindow().getWindow();
-        if (window == null) return;
-        FrameLayout frame = findFrame(window.getDecorView());
-        if (frame != null) showTray(ime, frame);
+        if (window == null || !(window.getDecorView() instanceof FrameLayout)) return;
+        FrameLayout root = (FrameLayout) window.getDecorView();
+        root.postOnAnimation(() -> {
+            View keys = surface.get();
+            if (current.get() != ime || !allowed(ime) || keys == null || !keys.isShown()
+                    || keys.getRootView() != root || keys.getHeight() <= 0 || keys.getWidth() <= 0) return;
+            showTray(ime, root, keys);
+        });
     }
 
     public static void attach(InputMethodService ime) {
@@ -66,28 +92,52 @@ public final class StickerPanel {
                 && variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
     }
 
-    private static FrameLayout findFrame(View view) {
-        if ("com.google.android.libraries.inputmethod.inputview.InputView".equals(view.getClass().getName())
-                && view.getParent() instanceof FrameLayout) return (FrameLayout) view.getParent();
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                FrameLayout found = findFrame(group.getChildAt(i));
-                if (found != null) return found;
-            }
-        }
-        return null;
-    }
-
-    private static void showTray(InputMethodService ime, FrameLayout frame) {
+    private static void showTray(InputMethodService ime, FrameLayout root, View keys) {
         closeTray();
-        Runnable close = StickerPanel::closeTray;
-        StickerTray tray = new StickerTray(ime, false, close,
+        StickerTray tray = new StickerTray(ime, StickerPanel::closeTray,
                 () -> ime.startActivity(new Intent(ime, StickerActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)),
-                file -> insert(ime, file, close));
-        frame.addView(tray, new FrameLayout.LayoutParams(-1, -1));
+                file -> insert(ime, file, StickerPanel::closeTray));
+        // Use a direct child of the IME decor so Gboard's gesture handlers never
+        // intercept the grid. Keep layout independent of the underlying key rows.
+        tray.setElevation(StickerTray.dp(ime, 12));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(keys.getWidth(), keys.getHeight(),
+                Gravity.TOP | Gravity.LEFT);
+        ViewTreeObserver.OnGlobalLayoutListener align = () -> {
+            if (!keys.isShown() || keys.getRootView() != root || !tray.isAttachedToWindow()) {
+                if (active.get() == tray) closeTray();
+                return;
+            }
+            keys.getLocationInWindow(position);
+            int left = position[0] - root.getPaddingLeft();
+            int top = position[1] - root.getPaddingTop();
+            if (params.leftMargin == left && params.topMargin == top &&
+                    params.width == keys.getWidth() && params.height == keys.getHeight()) return;
+            params.leftMargin = left;
+            params.topMargin = top;
+            params.width = keys.getWidth();
+            params.height = keys.getHeight();
+            tray.setLayoutParams(params);
+        };
+        tray.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View v) {
+                root.getViewTreeObserver().addOnGlobalLayoutListener(align);
+            }
+            public void onViewDetachedFromWindow(View v) {
+                if (root.getViewTreeObserver().isAlive())
+                    root.getViewTreeObserver().removeOnGlobalLayoutListener(align);
+            }
+        });
+        keys.getLocationInWindow(position);
+        params.leftMargin = position[0] - root.getPaddingLeft();
+        params.topMargin = position[1] - root.getPaddingTop();
         active = new WeakReference<>(tray);
+        root.addView(tray, params);
+    }
+
+    static void refresh() {
+        View tray = active.get();
+        if (tray instanceof StickerTray) ((StickerTray) tray).refresh();
     }
 
     private static void insert(InputMethodService ime, File file, Runnable close) {

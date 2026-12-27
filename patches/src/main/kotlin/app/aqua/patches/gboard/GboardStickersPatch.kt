@@ -4,7 +4,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import app.morphe.patcher.patch.document
@@ -46,19 +46,6 @@ val gboardPersonalStickersPatch = patch(
                     (ins as? ReferenceInstruction)?.reference?.toString() == "onAccessPointAdded"
                 }
         }
-        val provider = mutableClassDefBy("Ljsr;")
-        check(provider.methods.any { method ->
-            method.implementation?.instructions?.any {
-                (it as? ReferenceInstruction)?.reference?.toString() == "StickerAccessPointProviderModule"
-            } == true
-        }) { "Unknown Gboard sticker provider" }
-        val stock = provider.methods.single { it.name == "m" && it.returnType == "Lmva;" }
-            .implementation!!.instructions.toList()
-        val icon = stock.indexOfFirst {
-            (it as? ReferenceInstruction)?.reference?.toString() == "Lmva;->i(I)V"
-        }
-        val drawable = (stock[icon - 1] as NarrowLiteralInstruction).narrowLiteral
-        check(drawable ushr 24 == 0x7f)
         order.addInstructions(array + 2, """
             invoke-static/range {v$r .. v$r}, ${panel}->includeInOrder([Ljava/lang/String;)[Ljava/lang/String;
             move-result-object v$r
@@ -80,8 +67,9 @@ val gboardPersonalStickersPatch = patch(
             invoke-static {}, Lmvf;->c()Lmva;
             move-result-object v1
             invoke-virtual {v1, v0}, Lmva;->l(Ljava/lang/String;)V
-            const v2, $drawable
-            invoke-virtual {v1, v2}, Lmva;->i(I)V
+            invoke-static {}, ${panel}->icon()Landroid/graphics/drawable/Icon;
+            move-result-object v2
+            iput-object v2, v1, Lmva;->c:Landroid/graphics/drawable/Icon;
             const-string v2, "Aqua Stickers"
             iput-object v2, v1, Lmva;->d:Ljava/lang/String;
             invoke-virtual {v1}, Lmva;->n()V
@@ -97,6 +85,21 @@ val gboardPersonalStickersPatch = patch(
         while (service.superclass != "Landroid/inputmethodservice/InputMethodService;") {
             service = mutableClassDefBy(requireNotNull(service.superclass))
         }
+        // Capture the actual keyboard surface used by Gboard to compute touch bounds.
+        // InputView itself may span the app window, including the transparent area above the keys.
+        val insets = service.methods.single { it.name == "onComputeInsets" && it.parameterTypes.size == 1 }
+        val layout = insets.implementation!!.instructions.toList()
+        val root = layout.indices.single { i ->
+            (layout[i] as? ReferenceInstruction)?.reference?.toString() ==
+                "Landroid/view/View;->getRootView()Landroid/view/View;" &&
+                layout[i - 1].opcode == Opcode.IF_EQZ && layout[i - 2].opcode == Opcode.IGET_OBJECT
+        }
+        val anchor = (layout[root] as FiveRegisterInstruction).registerC
+        val done = layout.indices.single { layout[it].opcode == Opcode.RETURN_VOID }
+        insets.addInstructions(done,
+            "invoke-static/range {p1 .. p1}, ${panel}->touchBounds(Landroid/inputmethodservice/InputMethodService\$Insets;)V")
+        insets.addInstructions(root,
+            "invoke-static/range {v$anchor .. v$anchor}, ${panel}->keyboard(Landroid/view/View;)V")
         fun hook(name: String, signature: String, callback: String) {
             val method = service.methods.single {
                 it.name == name && it.parameterTypes.joinToString("") == signature && it.returnType == "V"
@@ -123,7 +126,7 @@ val gboardPersonalStickersPatch = patch(
                 app.appendChild(this)
             }
             register("activity", "StickerActivity").apply {
-                setAttributeNS(ns, "android:theme", "@android:style/Theme.DeviceDefault.NoActionBar")
+                setAttributeNS(ns, "android:theme", "@android:style/Theme.Translucent.NoTitleBar")
                 setAttributeNS(ns, "android:excludeFromRecents", "true")
                 setAttributeNS(ns, "android:taskAffinity", "")
             }
