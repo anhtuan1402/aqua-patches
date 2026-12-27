@@ -8,14 +8,14 @@ final class StickerArt {
     final int width, height;
     final int[] pixels;
     final byte[] automatic;
-    final boolean transparent;
+    final boolean transparent, neural;
     final Bitmap preview;
     private final int[] output, distance;
     private final byte[] original;
     private byte[] mask, undo;
     private boolean dirty = true;
 
-    StickerArt(Bitmap source) {
+    StickerArt(android.content.Context context, Bitmap source) {
         width = source.getWidth();
         height = source.getHeight();
         pixels = new int[width * height];
@@ -25,7 +25,9 @@ final class StickerArt {
         int empty = 0;
         for (int p : pixels) if ((p >>> 24) < 32) empty++;
         transparent = empty > pixels.length / 100;
-        automatic = transparent ? null : segment(source);
+        byte[] learned = transparent ? null : NeuralCutout.predict(context,source);
+        neural = learned != null;
+        automatic = neural || transparent ? learned : segment(source);
         mask = (automatic != null ? automatic : original).clone();
         preview = Bitmap.createBitmap(width + PAD*2, height + PAD*2, Bitmap.Config.ARGB_8888);
         output = new int[preview.getWidth()*preview.getHeight()];

@@ -90,7 +90,7 @@ public final class StickerActivity extends Activity {
         setContentView(wait);
         StickerStore.IO.execute(() -> {
             Bitmap source = StickerStore.load(getApplicationContext(), selected);
-            StickerArt loaded = source == null ? null : new StickerArt(source);
+            StickerArt loaded = source == null ? null : new StickerArt(getApplicationContext(),source);
             StickerStore.MAIN.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (loaded == null) {
@@ -198,13 +198,14 @@ public final class StickerActivity extends Activity {
         content.addView(preview,new LinearLayout.LayoutParams(-1,Math.max(dp(200),Math.min(dp(420),available))));
         String info = art.transparent ? tr("Ảnh đã có nền trong suốt", "Transparency preserved")
                 : art.automatic == null ? tr("Chưa nhận rõ chủ thể. Dùng cọ Xóa để sửa.", "Unclear subject. Use Erase to refine.")
-                : tr("Đã tách nền · Dùng cọ để chỉnh lại", "Background removed · Brush to refine");
+                : art.neural ? tr("U²-NetP · Dùng cọ để chỉnh lại", "U²-NetP · Brush to refine")
+                : tr("Tách theo màu · Dùng cọ để chỉnh lại", "Color fallback · Brush to refine");
         TextView status = label(info,13);
         status.setTextColor(0xffa7c8d5);
         content.addView(status,new LinearLayout.LayoutParams(-1,dp(35)));
         LinearLayout options = row(content);
         button(options,tr("Ảnh gốc","Original"),() -> { art.reset(false); mode(0); render(); });
-        TextView cut = button(options,tr("Tách nền AI","AI cutout"),() -> { art.reset(true); mode(0); render(); });
+        TextView cut = button(options,art.neural ? tr("Tách nền AI","AI cutout") : tr("Tách nền","Cutout"),() -> { art.reset(true); mode(0); render(); });
         cut.setEnabled(art.automatic != null);
         if (!cut.isEnabled()) cut.setAlpha(.4f);
         button(options,tr("Hoàn tác","Undo"),() -> { art.undo(); render(); });

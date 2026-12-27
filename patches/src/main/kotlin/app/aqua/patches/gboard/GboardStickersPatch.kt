@@ -6,9 +6,12 @@ import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+
+private object StickerResources
 
 internal val gboardAquaExtensionPatch = patch(description = "Shared Aqua runtime for Gboard.") {
     extendWith("extensions/coloros17-gboard.mpe")
@@ -17,12 +20,23 @@ internal val gboardAquaExtensionPatch = patch(description = "Shared Aqua runtime
 @Suppress("unused")
 val gboardPersonalStickersPatch = patch(
     name = "Aqua Personal Stickers",
-    description = "Create stickers with offline background removal, brushes and custom outlines. Drag Aqua Stickers from the Gboard tools menu onto the toolbar to insert PNGs in supported chats.",
+    description = "Create stickers with offline U²-NetP background removal (arm64-v8a), brushes and custom outlines. Drag Aqua Stickers from the Gboard tools menu onto the toolbar to insert PNGs in supported chats.",
     default = false,
 ) {
     compatibleWith(Constants.COMPATIBILITY_GBOARD)
     dependsOn(gboardAquaExtensionPatch)
     execute {
+        fun copyModelFile(name: String, destination: String) {
+            val target = resourceFile(destination, false)
+            target.parentFile.mkdirs()
+            requireNotNull(StickerResources::class.java.getResourceAsStream("/aqua/stickers/$name")) {
+                "Missing sticker resource $name"
+            }.use { input -> target.outputStream().use { input.copyTo(it) } }
+        }
+        copyModelFile("u2netp.onnx", "assets/aqua/u2netp.onnx")
+        for (name in listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")) {
+            copyModelFile(name, "lib/arm64-v8a/$name")
+        }
         // Gboard filters both restored toolbar positions and newly added items through
         // this same list of valid access-point IDs.
         val order = mutableClassDefBy("Lmxs;").methods.single {
@@ -102,8 +116,10 @@ val gboardPersonalStickersPatch = patch(
     // Use the final package name even when the user also selects Package Rename.
     finalize {
         document("AndroidManifest.xml").use { doc ->
-            val app = doc.getElementsByTagName("application").item(0)
+            val app = doc.getElementsByTagName("application").item(0) as org.w3c.dom.Element
             val ns = "http://schemas.android.com/apk/res/android"
+            // Newly packaged JNI libraries can be compressed by APK writers.
+            app.setAttributeNS(ns, "android:extractNativeLibs", "true")
             fun register(tag: String, name: String) = doc.createElement(tag).apply {
                 setAttributeNS(ns, "android:name", "dev.coloros17.gboard.extension.stickers.$name")
                 setAttributeNS(ns, "android:exported", "false")
