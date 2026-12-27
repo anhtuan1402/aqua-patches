@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.25.3** (`main`) · **74 patches** across **7 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.25.4** (`main`) · **75 patches** across **7 apps** · back to [README](README.md)
 
 ---
 
@@ -49,7 +49,8 @@
 
 | Patch | Details |
 |---|---|
-| **Clipboard Custom Character Limit** | Overrides Gboard's text_clip_item_char_limit flag using the limit configured in Aqua Settings inside Gboard. |
+| **Aqua Personal Stickers** | Save images in a private sticker tray. Drag Aqua Stickers from the Gboard tools menu onto the toolbar to insert PNGs in supported chats. |
+| **Clipboard Custom Character Limit** | Configure text length, history, preview lines and encrypted clipboard backups in Aqua Settings. |
 | **ColorOS 17 UI &amp; Glass** | Transforms Gboard with ColorOS 17 frosted glass backdrop blur, luminous top/bottom contour glow, dynamic wallpaper Monet Enter accent, 120fps spring key press &amp; neighbor glow animations, minimal monochrome key popups, ColorOS icons &amp; typography, full sub-panel glass theming, optional O-Haptics, and a live customization screen. Works standalone or stacked alongside jasonwu1994/Gboard-patches. |
 | **Gboard Signature Bypass** | Bypasses Gboard's internal APK signature whitelist check so renamed or re-signed builds work properly. |
 | **Package Rename** | Renames Gboard's package and display name so it installs side-by-side alongside preinstalled system Gboard on non-root devices. Disable if root-mounting or using another Package Rename patch.<br><sub>Options: Package name, App display name</sub> |

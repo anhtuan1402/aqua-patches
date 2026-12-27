@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-26T01:58:19",
-  "bundle_version": "1.25.3",
+  "updated_at": "2026-12-27T10:40:47",
+  "bundle_version": "1.25.4",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
@@ -29,8 +29,8 @@
     },
     "gboard": {
       "package": "com.google.android.inputmethod.latin",
-      "version": "1.24.0",
-      "notes": "* chore: add compatible support for Block Blast! 11.2.4, Gboard 18.8.4.1022711984-release-arm64-v8a (65302fd)\n* fix(gboard): deepen dark frosted glass contrast over light backgrounds (66c7bc8)"
+      "version": "1.25.4",
+      "notes": "* fix(gboard): guard action release before native layout changes and version test bundles (c841308)\n* fix(gboard): retain last frame while hiding, confirm settings reset and restore sticker-only archives (32aac1b)\n* feat(gboard): save and restore portable backups without a password, keep encrypted archive support (251bd68)\n* feat(gboard): add encrypted automatic backups, localize Aqua Settings and preserve styling during IME hide (bc7cb77)\n* fix(gboard): import transparent stickers directly and simplify the keyboard tray, removing AI and editor dependencies (4a5218f)\n* feat(gboard): embed pretrained U2NetP with offline ONNX inference for ARM64 sticker cutouts (36d0e68)\n* feat(gboard): offline sticker cutouts with adaptive Gaussian mixtures, mask brushes, custom outlines and preview (c08100e)\n* fix(gboard): anchor touchable sticker popup to visible keyboard rows and launch the system photo picker (7e1b890)\n* fix(gboard): keep the sticker tray in the keyboard touch area with inline controls and custom icon (71fd096)\n* feat(gboard): register Aqua Stickers as a native toolbar action instead of a floating button (55c807f)\n* feat(gboard): expand clipboard history and add encrypted text backup and restore (f95eb58)\n* feat(gboard): add optional local sticker tray with image import and inline PNG sharing (b291e2e)\n* fix(gboard): hook shared expiry, both int limit reads and actual preview views on 18.8.4 (e68def7)\n* fix(gboard): retain Aqua settings position and gate clipboard expiry and preview on verified hook sites (6f2e27b)"
     },
     "mihome": {
       "package": "com.xiaomi.smarthome",
