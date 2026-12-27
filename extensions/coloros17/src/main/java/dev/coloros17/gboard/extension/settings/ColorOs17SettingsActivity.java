@@ -398,7 +398,8 @@ public final class ColorOs17SettingsActivity extends Activity {
         }
         if (retention || preview) {
             addSwitchRow(aquaCard, "Clipboard enhancements (beta)",
-                    retention ? "Longer history may keep sensitive text. Capacity limits still apply."
+                    AquaClipboardRuntime.hasHistory() ? "Up to 500 clips. Older hidden entries may reappear. Turning this off restores stock cleanup."
+                            : retention ? "Longer history may keep sensitive text. Capacity limits still apply."
                             : "Customize preview lines only.",
                     cfg.clipboardEnhanceEnabled, v -> saveBool(ColorOs17Prefs.KEY_CLIPBOARD_ENHANCE_ENABLED, v, true));
         }
@@ -435,6 +436,25 @@ public final class ColorOs17SettingsActivity extends Activity {
                         int[] values = {24, 168, 720, 2160, 8760, 0};
                         saveInt(ColorOs17Prefs.KEY_CLIPBOARD_RETENTION_HOURS, values[idx], false);
                     });
+        }
+        if (AquaClipboardRuntime.hasHistory()) {
+            addDivider(aquaCard);
+            boolean vn = "vi".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
+            LinearLayout actions = new LinearLayout(this);
+            actions.setPadding(dp(12), dp(10), dp(12), dp(10));
+            for (boolean save : new boolean[]{true, false}) {
+                TextView button = new TextView(this);
+                button.setText(save ? (vn ? "Sao lưu clipboard" : "Back up clipboard")
+                        : (vn ? "Khôi phục" : "Restore"));
+                button.setGravity(Gravity.CENTER);
+                button.setPadding(dp(4), dp(12), dp(4), dp(12));
+                styleSegmentButton(button, true);
+                button.setOnClickListener(v -> ClipboardBackup.pick(this, save));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                lp.setMargins(dp(4), 0, dp(4), 0);
+                actions.addView(button, lp);
+            }
+            aquaCard.addView(actions);
         }
         if (!retention || !preview || !AquaClipboardRuntime.hasLength()) {
             TextView note = new TextView(this);
@@ -897,5 +917,10 @@ public final class ColorOs17SettingsActivity extends Activity {
 
     private interface IntCallback {
         void onValue(int value);
+    }
+
+    @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        ClipboardBackup.result(this, request, result, data);
     }
 }
