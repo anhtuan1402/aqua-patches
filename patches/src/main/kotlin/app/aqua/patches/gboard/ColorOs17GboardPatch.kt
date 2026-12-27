@@ -48,7 +48,7 @@ val colorOs17UiPatch = patch(
             "requestHideSelf(I)V" to "onEditorFinishing",
             "onFinishInputView(Z)V" to "onEditorFinishing",
             "onFinishInput()V" to "onEditorFinishing",
-            "onStartInputView(Landroid/view/inputmethod/EditorInfo;Z)V" to "onEditorStarted",
+            "onStartInputView(Landroid/view/inputmethod/EditorInfo;Z)V" to "onInputEditor",
             "onWindowShown()V" to "onEditorStarted",
         )
         var imeType = "Lcom/android/inputmethod/latin/LatinIME;"
@@ -59,7 +59,12 @@ val colorOs17UiPatch = patch(
                 if (method.implementation == null) continue
                 val signature = method.name + "(" + method.parameterTypes.joinToString("") + ")" + method.returnType
                 val callback = hooks.remove(signature) ?: continue
-                method.addInstructions(0, "invoke-static {}, $KEYBOARD_RUNTIME->$callback()V")
+                val instruction = if (callback == "onInputEditor") {
+                    "invoke-static/range {p1 .. p1}, $KEYBOARD_RUNTIME->onInputEditor(Landroid/view/inputmethod/EditorInfo;)V"
+                } else {
+                    "invoke-static {}, $KEYBOARD_RUNTIME->$callback()V"
+                }
+                method.addInstructions(0, instruction)
             }
             imeType = ime.superclass ?: break
         }
