@@ -18,5 +18,4 @@ android {
 dependencies {
     compileOnly("androidx.annotation:annotation:1.9.1")
     implementation(libs.hidden.api.bypass)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
 }

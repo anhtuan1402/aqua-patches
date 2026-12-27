@@ -1,6 +1,3 @@
-import java.net.URI
-import java.security.MessageDigest
-import java.util.zip.ZipFile
 import com.android.tools.r8.CompilationMode
 import com.android.tools.r8.D8
 import com.android.tools.r8.D8Command
@@ -146,50 +143,3 @@ tasks {
         dependsOn("generatePatchesList")
     }
 }
-
-// Morphe extension bundles carry DEX only. Stage the matching Android runtime
-// and the pretrained weights as patch resources, copied only for Personal Stickers.
-val stickerRuntime = configurations.create("stickerRuntime") { isTransitive = false }
-dependencies {
-    add(stickerRuntime.name, "com.microsoft.onnxruntime:onnxruntime-android:1.23.2@aar")
-}
-
-val stickerResources = tasks.register("stickerResources") {
-    val output = layout.buildDirectory.dir("generated/stickerResources")
-    val checksum = "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8"
-    inputs.files(stickerRuntime)
-    inputs.property("modelSha256", checksum)
-    outputs.dir(output)
-    doLast {
-        val root = output.get().dir("aqua/stickers").asFile.apply { mkdirs() }
-        ZipFile(stickerRuntime.singleFile).use { zip ->
-            for (name in listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")) {
-                val entry = requireNotNull(zip.getEntry("jni/arm64-v8a/$name")) { "Missing $name" }
-                zip.getInputStream(entry).use { input ->
-                    root.resolve(name).outputStream().use { input.copyTo(it) }
-                }
-            }
-        }
-        val model = root.resolve("u2netp.onnx")
-        val urls = listOf(
-            "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx",
-            "https://huggingface.co/edgetools/u2netp/resolve/main/u2netp.onnx"
-        )
-        fun valid(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { "%02x".format(it) } == checksum
-        if (!model.isFile || !valid(model.readBytes())) {
-            val bytes = urls.firstNotNullOfOrNull { url ->
-                runCatching {
-                    val connection = URI(url).toURL().openConnection()
-                    connection.connectTimeout = 15000
-                    connection.readTimeout = 45000
-                    connection.getInputStream().use { it.readNBytes(5000000) }.also {
-                        check(valid(it)) { "Unexpected U2NetP checksum" }
-                    }
-                }.onFailure { logger.warn("U2NetP download failed: ${it.message}") }.getOrNull()
-            } ?: error("Could not obtain verified U2NetP model")
-            model.writeBytes(bytes)
-        }
-    }
-}
-sourceSets["main"].resources.srcDir(stickerResources)

@@ -84,9 +84,26 @@ public final class StickerPanel {
         return "vi".equals(context.getResources().getConfiguration().getLocales().get(0).getLanguage());
     }
 
+    private static String pickerPackage;
+    private static int pickerField;
+    private static long returnUntil;
+
+    // Reopen only for the original editor, on its immediate return from the picker.
+    static void pickerDone() {
+        returnUntil = android.os.SystemClock.uptimeMillis() + 5000;
+    }
+
     public static void attach(InputMethodService ime) {
         closeTray();
         current = new WeakReference<>(ime);
+        EditorInfo info = ime.getCurrentInputEditorInfo();
+        if (returnUntil > 0 && pickerPackage != null) {
+            boolean same = android.os.SystemClock.uptimeMillis() < returnUntil && info != null &&
+                    pickerPackage.equals(info.packageName) && pickerField == info.fieldId;
+            pickerPackage = null;
+            returnUntil = 0;
+            if (same) open();
+        }
     }
 
     public static void detach(InputMethodService ime) {
@@ -114,7 +131,7 @@ public final class StickerPanel {
     }
 
     private static void showTray(InputMethodService ime, View keys, android.graphics.Rect area, int height) {
-        StickerTray tray = new StickerTray(ime, StickerPanel::closeTray, () -> pick(ime),
+        StickerTray tray = new StickerTray(ime, keys, StickerPanel::closeTray, () -> pick(ime),
                 file -> insert(ime, file, StickerPanel::closeTray));
         // A touchable IME subwindow gets its own input channel. Gboard's gesture
         // dispatch and the host app cannot receive taps inside this rectangle.
@@ -139,6 +156,10 @@ public final class StickerPanel {
     }
 
     private static void pick(InputMethodService ime) {
+        EditorInfo info = ime.getCurrentInputEditorInfo();
+        pickerPackage = info == null ? null : info.packageName;
+        pickerField = info == null ? 0 : info.fieldId;
+        returnUntil = 0;
         closeTray();
         try {
             ime.startActivity(new Intent(ime, StickerActivity.class)

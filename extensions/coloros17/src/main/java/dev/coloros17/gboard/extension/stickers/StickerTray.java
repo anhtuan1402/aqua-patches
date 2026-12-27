@@ -15,9 +15,9 @@ final class StickerTray extends LinearLayout {
     private static final LruCache<String, Bitmap> CACHE = new LruCache<>(48);
     private final GridView grid;
     private final LinearLayout empty;
-    private final TextView title, action, hint;
+    private final TextView title, action;
     private final boolean vietnamese;
-    private final int ink, muted, surface, accent, onAccent;
+    private final int ink;
     private File pending;
 
     static int dp(Context c, int size) {
@@ -27,70 +27,72 @@ final class StickerTray extends LinearLayout {
     private int px(int n) { return dp(getContext(), n); }
     private String label(String vi, String en) { return vietnamese ? vi : en; }
 
-    StickerTray(Context c, Runnable close, Runnable add, Consumer<File> select) {
+    private static int keyboardColor(View keys, int fallback) {
+        for (View v=keys; v!=null; v=v.getParent() instanceof View ? (View)v.getParent() : null) {
+            Drawable bg = v.getBackground();
+            if (bg instanceof ColorDrawable) {
+                int color = ((ColorDrawable)bg).getColor();
+                if (Color.alpha(color) == 255) return color;
+            } else if (bg instanceof GradientDrawable) {
+                ColorStateList fill = ((GradientDrawable)bg).getColor();
+                if (fill != null && Color.alpha(fill.getDefaultColor()) == 255) return fill.getDefaultColor();
+            }
+        }
+        return fallback;
+    }
+
+    StickerTray(Context c, View keys, Runnable close, Runnable add, Consumer<File> select) {
         super(c);
         Configuration config = getResources().getConfiguration();
         vietnamese = "vi".equals(config.getLocales().get(0).getLanguage());
-        boolean dark = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        ink = dark ? 0xfff0f6fc : 0xff142d3e;
-        muted = dark ? 0xffb0c3d2 : 0xff506573;
-        surface = dark ? 0xff263441 : 0xffffffff;
-        accent = dark ? 0xff87e3d5 : 0xff006e68;
-        onAccent = dark ? 0xff062c2e : 0xffffffff;
+        boolean night = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        int fallback = night ? 0xff202124 : 0xfff1f3f4;
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            fallback = c.getColor(night ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_50);
+        }
+        int background = keyboardColor(keys, fallback);
+        boolean dark = Color.luminance(background) < .36f;
+        ink = dark ? 0xffe3e5e8 : 0xff303134;
         setOrientation(VERTICAL);
         setClickable(true);
-        setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, dark
-                ? new int[]{0xff132b31, 0xff151925} : new int[]{0xffe3f4f2, 0xffeff0fc}));
-        setPadding(px(10), 0, px(10), px(4));
+        setBackgroundColor(background);
+        setPadding(px(6), 0, px(6), px(4));
 
         LinearLayout bar = new LinearLayout(c);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        addView(bar, new LayoutParams(-1, px(54)));
-        TextView back = text("‹", 32, ink);
+        addView(bar, new LayoutParams(-1, px(48)));
+        TextView back = text("←", 23, ink);
         back.setContentDescription(label("Quay lại bàn phím", "Back to keyboard"));
-        back.setBackground(tile(surface, 22));
+        back.setBackground(tile(Color.TRANSPARENT, 24));
         back.setOnClickListener(v -> {
             if (pending == null) close.run();
             else confirm(null);
         });
-        bar.addView(back, new LayoutParams(px(42), px(42)));
-        LinearLayout captions = new LinearLayout(c);
-        captions.setOrientation(VERTICAL);
-        captions.setPadding(px(10), 0, px(4), 0);
-        title = text("Aqua Stickers", 16, ink);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        hint = text("", 11, muted);
-        for (TextView line : new TextView[]{title, hint}) {
-            line.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            line.setSingleLine();
-            line.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            captions.addView(line, new LayoutParams(-1, -2));
-        }
-        bar.addView(captions, new LayoutParams(0, -2, 1));
-        action = text("", 14, onAccent);
-        action.setTypeface(Typeface.DEFAULT_BOLD);
-        action.setPadding(px(14), 0, px(14), 0);
+        bar.addView(back, new LayoutParams(px(48), px(48)));
+        title = text("", 16, ink);
+        title.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setSingleLine();
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setPadding(px(4),0,0,0);
+        bar.addView(title, new LayoutParams(0, -1, 1));
+        action = text("", 28, ink);
+        action.setMinWidth(px(48));
+        action.setPadding(px(8), 0, px(8), 0);
         action.setOnClickListener(v -> {
             File file = pending;
             if (file == null) add.run();
             else removeSticker(file);
         });
-        bar.addView(action, new LayoutParams(-2, px(42)));
+        bar.addView(action, new LayoutParams(-2, px(48)));
 
         empty = new LinearLayout(c);
-        empty.setOrientation(VERTICAL);
         empty.setGravity(Gravity.CENTER);
         empty.setVisibility(GONE);
-        empty.setBackground(tile(surface, 22));
         empty.setOnClickListener(v -> add.run());
-        ImageView mark = new ImageView(c);
-        mark.setImageBitmap(StickerMark.draw(accent, dark ? 0xffaca5ff : 0xff6361c7));
-        empty.addView(mark, new LayoutParams(px(54), px(54)));
-        TextView start = text(label("Thêm sticker đầu tiên", "Add your first sticker"), 17, ink);
-        start.setPadding(0, px(10), 0, px(3));
-        start.setTypeface(Typeface.DEFAULT_BOLD);
-        empty.addView(start);
-        empty.addView(text(label("Chạm để chọn ảnh từ thư viện", "Tap to pick images from your gallery"), 13, muted));
+        TextView prompt = text(label("Nhấn + để chọn ảnh", "Tap + to choose photos"), 14, ink);
+        prompt.setAlpha(.72f);
+        empty.addView(prompt);
         addView(empty, new LayoutParams(-1, 0, 1));
 
         grid = new GridView(c);
@@ -128,19 +130,18 @@ final class StickerTray extends LinearLayout {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
         bg.setCornerRadius(px(radius));
-        return new RippleDrawable(ColorStateList.valueOf(0x4438afa8), bg, null);
+        return new RippleDrawable(ColorStateList.valueOf(0x33808080), bg, null);
     }
 
     private void confirm(File file) {
         pending = file;
         boolean normal = file == null;
-        title.setText(normal ? "Aqua Stickers" : label("Xóa sticker này?", "Delete sticker?"));
-        hint.setText(normal ? (grid.getCount() == 0 ? label("Bộ sưu tập", "My collection")
-                : grid.getCount() + label(" ảnh · Giữ để xóa", " saved · Hold to delete"))
-                : label("Chạm ảnh để hủy", "Tap a sticker to cancel"));
-        action.setText(normal ? label("＋ Thêm", "＋ Add") : label("Xóa", "Delete"));
-        action.setBackground(tile(normal ? accent : 0xffba3047, 24));
-        action.setTextColor(normal ? onAccent : Color.WHITE);
+        title.setText(normal ? label("Nhãn dán", "Stickers") : label("Xóa sticker này?", "Delete sticker?"));
+        action.setText(normal ? "+" : label("Xóa", "Delete"));
+        action.setTextSize(normal ? 29 : 15);
+        action.setContentDescription(normal ? label("Thêm ảnh", "Add images") : label("Xóa", "Delete"));
+        action.setBackground(tile(Color.TRANSPARENT, 24));
+        action.setTextColor(normal ? ink : (ink == 0xffe3e5e8 ? 0xffffafb5 : 0xffb3261e));
         grid.invalidateViews();
     }
 
@@ -184,7 +185,7 @@ final class StickerTray extends LinearLayout {
                             cell.setPadding(p, p, p, p);
                             cell.setScaleType(ImageView.ScaleType.FIT_CENTER);
                         }
-                        cell.setBackground(tile(files[i].equals(pending) ? 0xffffa5ad : surface, 17));
+                        cell.setBackground(tile(files[i].equals(pending) ? 0x55ef5261 : Color.TRANSPARENT, 17));
                         cell.setContentDescription("Sticker " + (i + 1));
                         bind(cell, files[i].getPath());
                         return cell;

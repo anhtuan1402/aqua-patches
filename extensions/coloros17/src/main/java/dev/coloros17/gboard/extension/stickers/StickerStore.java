@@ -26,7 +26,17 @@ final class StickerStore {
     }
 
     // Snapshot each selection once. Never follow a different stream on the second decode.
-    static Bitmap load(Context context, Uri uri) {
+    static boolean add(Context context, Uri uri) {
+        Bitmap image = load(context,uri);
+        if (image == null) return false;
+        try {
+            return save(context,image);
+        } finally {
+            image.recycle();
+        }
+    }
+
+    private static Bitmap load(Context context, Uri uri) {
         if (uri == null || !"content".equals(uri.getScheme())
                 || (context.getPackageName() + ".aqua.stickers").equals(uri.getAuthority())) return null;
         File source = null;
@@ -66,7 +76,7 @@ final class StickerStore {
             if (!rotate.isIdentity())
                 image = Bitmap.createBitmap(image, 0, 0, image.getWidth(), image.getHeight(), rotate, true);
             int w = image.getWidth(), h = image.getHeight();
-            float scale = Math.min(1f, 464f / Math.max(w, h));
+            float scale = Math.min(1f, 512f / Math.max(w, h));
             Bitmap resized = Bitmap.createScaledBitmap(image, Math.max(1, Math.round(w * scale)),
                     Math.max(1, Math.round(h * scale)), true);
             return resized;
@@ -77,7 +87,7 @@ final class StickerStore {
         }
     }
 
-    static boolean save(Context context, Bitmap image) {
+    private static boolean save(Context context, Bitmap image) {
         File output = null;
         try {
             File dir = StickerProvider.directory(context);
