@@ -260,6 +260,7 @@ public final class ColorOs17KeyboardRuntime {
             activeSessionRef = new WeakReference<>(state);
             cancelPendingCleanup(state);
             state.hiding = false;
+            state.holdUntil = 0;
             state.structureDirty = true;
             installObservers(inputView, state);
             applyIfReady(inputView, state);
@@ -269,7 +270,21 @@ public final class ColorOs17KeyboardRuntime {
 
     public static void onEditorFinishing() {
         SessionState state = activeSessionRef == null ? null : activeSessionRef.get();
-        if (state != null && state.wasApplied) state.structureDirty = true;
+        if (state == null || !state.wasApplied || state.hiding || state.holdUntil != 0) return;
+        View view = state.observedInputView;
+        if (view == null || !view.isShown() || view.getWindowVisibility() != View.VISIBLE) return;
+        // Retain the last submitted surface while Gboard rebinds the closing editor.
+        // Repeated finish callbacks must never extend the deadline.
+        state.holdUntil = android.os.SystemClock.uptimeMillis() + 220L;
+        state.structureDirty = true;
+    }
+
+    public static void onEditorStarted() {
+        SessionState state = activeSessionRef == null ? null : activeSessionRef.get();
+        if (state == null) return;
+        state.holdUntil = 0;
+        state.structureDirty = true;
+        if (state.observedInputView != null) state.observedInputView.postInvalidateOnAnimation();
     }
 
     public static void onInputViewDetached(View inputView) {
@@ -292,6 +307,7 @@ public final class ColorOs17KeyboardRuntime {
                 activeSessionRef = new WeakReference<>(state);
                 cancelPendingCleanup(state);
                 state.hiding = false;
+                state.holdUntil = 0;
                 state.structureDirty = true;
                 state.appliedConfigVersion = -1; // refresh Monet / theme on every keyboard open
                 installObservers(inputView, state);
@@ -374,8 +390,13 @@ public final class ColorOs17KeyboardRuntime {
             detachPreDraw(state);
             ViewTreeObserver.OnPreDrawListener preDraw = () -> {
                 try {
-                    // During the hide animation Gboard can rebind keys to stock
-                    // drawables. Still style those last layouts until grace expires.
+                    if (state.holdUntil != 0) {
+                        if (inputView.getWindowVisibility() == View.VISIBLE && inputView.isShown()
+                                && android.os.SystemClock.uptimeMillis() < state.holdUntil) {
+                            return false;
+                        }
+                        state.holdUntil = 0;
+                    }
                     if (!state.hiding || (state.wasApplied && state.structureDirty)) {
                         applyIfReady(inputView, state);
                     }
@@ -2611,6 +2632,7 @@ public final class ColorOs17KeyboardRuntime {
         WeakReference<TextView> letterCaseCanary;
 
         boolean structureDirty = true;
+        long holdUntil;
         boolean hiding;
         boolean wasApplied;
         boolean appliedLettersUppercase;

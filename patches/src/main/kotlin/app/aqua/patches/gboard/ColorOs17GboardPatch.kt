@@ -43,19 +43,23 @@ val colorOs17UiPatch = patch(
 
     execute {
         // 1. InputView lifecycle hooks (live backdrop blur, contour glow, keycaps, Monet Enter, seamless nav)
-        // Gboard resets the action key when the editor session ends, before the
-        // system starts hiding the IME window. Mark the final frame for restyling.
+        // Resolve each lifecycle method independently across LatinIME's base classes.
+        val hooks = mutableMapOf(
+            "requestHideSelf(I)V" to "onEditorFinishing",
+            "onFinishInputView(Z)V" to "onEditorFinishing",
+            "onFinishInput()V" to "onEditorFinishing",
+            "onStartInputView(Landroid/view/inputmethod/EditorInfo;Z)V" to "onEditorStarted",
+            "onWindowShown()V" to "onEditorStarted",
+        )
         var imeType = "Lcom/android/inputmethod/latin/LatinIME;"
-        while (imeType != "Landroid/inputmethodservice/InputMethodService;") {
+        while (hooks.isNotEmpty() && imeType != "Landroid/inputmethodservice/InputMethodService;") {
             if (classDefByOrNull { it.type == imeType } == null) break
             val ime = mutableClassDefBy(imeType)
-            val finish = ime.methods.singleOrNull {
-                it.name == "onFinishInputView" && it.implementation != null &&
-                    it.parameterTypes.map(CharSequence::toString) == listOf("Z")
-            }
-            if (finish != null) {
-                finish.addInstructions(0, "invoke-static {}, $KEYBOARD_RUNTIME->onEditorFinishing()V")
-                break
+            for (method in ime.methods) {
+                if (method.implementation == null) continue
+                val signature = method.name + "(" + method.parameterTypes.joinToString("") + ")" + method.returnType
+                val callback = hooks.remove(signature) ?: continue
+                method.addInstructions(0, "invoke-static {}, $KEYBOARD_RUNTIME->$callback()V")
             }
             imeType = ime.superclass ?: break
         }

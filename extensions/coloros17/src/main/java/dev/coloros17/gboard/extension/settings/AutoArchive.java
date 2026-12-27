@@ -36,7 +36,7 @@ final class AutoArchive {
 
     private static DataInputStream get(DataInputStream in, byte[] key, byte[] id, int index) throws Exception {
         int n = in.readInt();
-        if (n < 20 || n > (index == 0 ? 12 << 20 : IMAGE) + 64) throw new IOException();
+        if (n < (key == null ? 8 : 20) || n > (index == 0 ? 12 << 20 : IMAGE) + 64) throw new IOException();
         byte[] data = key == null ? read(in, n) : cipher(Cipher.DECRYPT_MODE, key, id, index, read(in, 12)).doFinal(read(in, n));
         return new DataInputStream(new ByteArrayInputStream(data));
     }

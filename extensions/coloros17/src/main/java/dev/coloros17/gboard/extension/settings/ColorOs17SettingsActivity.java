@@ -1,6 +1,7 @@
 package dev.coloros17.gboard.extension.settings;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import dev.coloros17.gboard.extension.runtime.AquaClipboardRuntime;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -151,11 +152,16 @@ public final class ColorOs17SettingsActivity extends Activity {
                 false,
                 cfg.version);
         resetBtn.setBackground(resetGlass);
-        resetBtn.setOnClickListener(v -> {
-            ColorOs17Prefs.resetDefaults(this);
-            Toast.makeText(this, "Đã khôi phục cài đặt mặc định", Toast.LENGTH_SHORT).show();
-            rebuildUi();
-        });
+        resetBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Đặt lại Aqua Settings?")
+                .setMessage("Các tùy chỉnh bàn phím sẽ trở về mặc định. Bảng nhớ tạm, nhãn dán và bản sao lưu vẫn được giữ.")
+                .setNegativeButton("Hủy", null)
+                .setPositiveButton("Đặt lại", (dialog, which) -> {
+                    ColorOs17Prefs.resetDefaults(this);
+                    Toast.makeText(this, "Đã khôi phục cài đặt mặc định", Toast.LENGTH_SHORT).show();
+                    rebuildUi();
+                })
+                .show());
         topBar.addView(resetBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
         topBarWrap.addView(topBar);
         rootLayout.addView(topBarWrap);
