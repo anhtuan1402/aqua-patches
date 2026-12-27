@@ -131,7 +131,8 @@ public final class AutoBackup extends JobService {
             try { DocumentsContract.deleteDocument(resolver, file); } catch (Exception ignored) {}
             throw e;
         }
-        while (files.length() > 3) {
+        // Rotate only after read-back verification, including histories from older builds.
+        while (files.length() > 1) {
             JSONArray old = files.getJSONArray(0);
             files.remove(0);
             try {

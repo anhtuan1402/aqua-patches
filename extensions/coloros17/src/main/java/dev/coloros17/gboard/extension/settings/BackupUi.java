@@ -22,7 +22,7 @@ final class BackupUi {
                 + "\nLần cuối: " + (last == 0 ? "Chưa sao lưu" : DateFormat.getDateTimeInstance().format(new Date(last)))
                 + "\n" + p.getString("error", p.contains("dirty") ? "Đang chờ sao lưu" : "");
         AlertDialog.Builder menu = new AlertDialog.Builder(a).setTitle("Tự động sao lưu")
-                .setMessage(status + "\n\nSau khi dữ liệu thay đổi khoảng 30 giây, Aqua sẽ lưu bản không mã hóa vào thư mục bạn chọn. Giữ 3 bản gần nhất. Android có thể trì hoãn khi chạy nền.")
+                .setMessage(status + "\n\nSau khi dữ liệu thay đổi khoảng 30 giây, Aqua sẽ lưu bản không mã hóa vào thư mục bạn chọn. Chỉ giữ bản sao lưu tự động mới nhất. Android có thể trì hoãn khi chạy nền.")
                 .setPositiveButton(scope == 0 ? "Chọn thư mục" : "Đổi cài đặt", (d, w) -> {
                     try {
                         a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
