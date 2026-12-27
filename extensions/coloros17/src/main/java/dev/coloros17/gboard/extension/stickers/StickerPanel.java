@@ -1,7 +1,6 @@
 package dev.coloros17.gboard.extension.stickers;
 
 import android.content.*;
-import android.graphics.drawable.GradientDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.net.Uri;
 import android.text.InputType;
@@ -10,32 +9,49 @@ import android.view.inputmethod.*;
 import android.widget.*;
 import java.io.File;
 import java.lang.ref.WeakReference;
-import static dev.coloros17.gboard.extension.stickers.StickerTray.dp;
 
 /** Hooks run on the IME main thread. Do not retain the service between input sessions. */
 public final class StickerPanel {
     private static WeakReference<View> active = new WeakReference<>(null);
-    private static long generation;
+    private static WeakReference<InputMethodService> current = new WeakReference<>(null);
+
+    public static String id() { return "aqua_personal_stickers"; }
+
+    public static String[] includeInOrder(String[] original) {
+        for (String item : original) if (id().equals(item)) return original;
+        String[] result = java.util.Arrays.copyOf(original, original.length + 1);
+        result[original.length] = id();
+        return result;
+    }
+
+    public static Runnable action() { return StickerPanel::open; }
+
+    private static void open() {
+        InputMethodService ime = current.get();
+        if (ime == null || !allowed(ime) || ime.getWindow() == null) return;
+        Window window = ime.getWindow().getWindow();
+        if (window == null) return;
+        FrameLayout frame = findFrame(window.getDecorView());
+        if (frame != null) showTray(ime, frame);
+    }
+
+    public static void attach(InputMethodService ime) {
+        closeTray();
+        current = new WeakReference<>(ime);
+    }
 
     public static void detach(InputMethodService ime) {
-        generation++;
+        if (current.get() != ime) return;
+        current.clear();
+        closeTray();
+    }
+
+    private static void closeTray() {
         View previous = active.get();
         if (previous != null && previous.getParent() instanceof ViewGroup) {
             ((ViewGroup) previous.getParent()).removeView(previous);
         }
         active.clear();
-    }
-
-    public static void attach(InputMethodService ime) {
-        detach(ime);
-        long session = generation;
-        StickerStore.MAIN.post(() -> {
-            if (session != generation || !allowed(ime) || ime.getWindow() == null) return;
-            Window window = ime.getWindow().getWindow();
-            if (window == null) return;
-            FrameLayout frame = findFrame(window.getDecorView());
-            if (frame != null) showHandle(ime, frame);
-        });
     }
 
     private static boolean allowed(InputMethodService ime) {
@@ -63,59 +79,9 @@ public final class StickerPanel {
         return null;
     }
 
-    private static void showHandle(InputMethodService ime, FrameLayout frame) {
-        SharedPreferences prefs = ime.getSharedPreferences("aqua_stickers", Context.MODE_PRIVATE);
-        int size = dp(ime, 34);
-        TextView handle = new TextView(ime);
-        handle.setText("☺︎");
-        handle.setTextSize(22);
-        handle.setTextColor(0xff11212a);
-        handle.setGravity(Gravity.CENTER);
-        handle.setContentDescription("Aqua Stickers");
-        GradientDrawable circle = new GradientDrawable();
-        circle.setColor(0xea83e5ef);
-        circle.setShape(GradientDrawable.OVAL);
-        handle.setBackground(circle);
-        handle.setOnClickListener(v -> showTray(ime, frame));
-        handle.setOnTouchListener(new View.OnTouchListener() {
-            float downX, downY, start;
-            boolean dragging;
-            @Override public boolean onTouch(View v, MotionEvent event) {
-                float dx = event.getRawX() - downX;
-                int range = Math.max(0, frame.getWidth() - size);
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downX = event.getRawX();
-                        downY = event.getRawY();
-                        start = v.getX();
-                        dragging = false;
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        if (Math.hypot(dx, event.getRawY() - downY) > ViewConfiguration.get(ime).getScaledTouchSlop())
-                            dragging = true;
-                        if (dragging) v.setX(Math.max(0, Math.min(range, start + dx)));
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                        if (!dragging) v.performClick();
-                        else if (range > 0) prefs.edit().putFloat("position", v.getX() / range).apply();
-                        return true;
-                    default: return true;
-                }
-            }
-        });
-        handle.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
-                v.setX(Math.max(0, frame.getWidth() - size) * prefs.getFloat("position", 0.93f)));
-        frame.addView(handle, new FrameLayout.LayoutParams(size, size, Gravity.LEFT | Gravity.TOP));
-        active = new WeakReference<>(handle);
-    }
-
     private static void showTray(InputMethodService ime, FrameLayout frame) {
-        detach(ime);
-        if (!allowed(ime)) return;
-        Runnable close = () -> {
-            detach(ime);
-            showHandle(ime, frame);
-        };
+        closeTray();
+        Runnable close = StickerPanel::closeTray;
         StickerTray tray = new StickerTray(ime, false, close,
                 () -> ime.startActivity(new Intent(ime, StickerActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)),
