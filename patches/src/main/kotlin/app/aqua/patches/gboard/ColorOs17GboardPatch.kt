@@ -38,9 +38,7 @@ val colorOs17UiPatch = patch(
 ) {
     compatibleWith(Constants.COMPATIBILITY_GBOARD)
 
-    dependsOn(colorOs17SettingsResourcePatch)
-
-    extendWith("extensions/coloros17-gboard.mpe")
+    dependsOn(colorOs17SettingsResourcePatch, gboardAquaExtensionPatch)
 
     execute {
         // 1. InputView lifecycle hooks (live backdrop blur, contour glow, keycaps, Monet Enter, seamless nav)
