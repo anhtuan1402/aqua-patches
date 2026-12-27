@@ -3,6 +3,7 @@ package dev.coloros17.gboard.extension.stickers;
 import android.content.*;
 import android.inputmethodservice.InputMethodService;
 import android.net.Uri;
+import android.graphics.Rect;
 import android.text.InputType;
 import android.view.*;
 import android.view.inputmethod.*;
@@ -50,6 +51,45 @@ public final class StickerPanel {
         return Math.min(visibleHeight, Math.min(screenHeight / 2, maxHeight));
     }
 
+    // Measure the native toolbar in screen coordinates. It can be a sibling of the
+    // keys, so a search inside the body alone would leave both toolbars visible.
+    private static View header(View node, View keys, Rect body, int limit) {
+        if (node == keys || !node.isShown() || node.getAlpha() <= 0f) return null;
+        String type = node.getClass().getName();
+        if (".keyboard-header-area".equals(node.getTag()) || HOLDER.equals(type)
+                || type.endsWith(".AccessPointsBar")) {
+            Rect row = bounds(node);
+            if (row != null && row.top < body.top && row.top >= body.top - limit
+                    && row.bottom <= body.top + limit / 4 && row.bottom >= body.top - limit / 2
+                    && row.centerX() >= body.left && row.centerX() < body.right
+                    && row.width() >= body.width() / 2) return node;
+        }
+        if (node instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = header(group.getChildAt(i), keys, body, limit);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static Rect bounds(View view) {
+        Rect rect = new Rect();
+        if (!view.getLocalVisibleRect(rect)) return null;
+        int[] xy = new int[2];
+        view.getLocationOnScreen(xy);
+        rect.offset(xy[0], xy[1]);
+        return rect;
+    }
+
+    private static View keyboardPanel(View keys) {
+        for (ViewParent p = keys.getParent(); p instanceof View v; p = v.getParent()) {
+            if (".keyboard-base-area.keyboard-outline".equals(v.getTag())
+                    || ".keyboard-base-area".equals(v.getTag())) return v;
+        }
+        return null;
+    }
+
     private static void open() {
         InputMethodService ime = current.get();
         if (ime == null || !allowed(ime) || ime.getWindow() == null) return;
@@ -76,7 +116,26 @@ public final class StickerPanel {
             }
             int height = trayHeight(visible.height(), ime.getResources().getDisplayMetrics().heightPixels,
                     StickerTray.dp(ime, 320));
-            showTray(ime, keys, visible, height);
+            Rect bodyBounds = bounds(keys);
+            if (bodyBounds == null) return;
+            View panel = keyboardPanel(keys);
+            int limit = StickerTray.dp(ime, 96);
+            View row = header(panel != null ? panel : root, keys, bodyBounds, limit);
+            if (row == null && panel != null) row = header(root, keys, bodyBounds, limit);
+            if (row == null && retries > 0) {
+                locate(ime, root, retries - 1);
+                return;
+            }
+            Rect rowBounds = row == null ? null : bounds(row);
+            Rect frame = panel == null ? null : bounds(panel);
+            int extra = 0;
+            if (rowBounds != null && height == bodyBounds.height()) {
+                int top = rowBounds.top;
+                if (frame != null && frame.top <= top && frame.top >= bodyBounds.top - limit)
+                    top = frame.top;
+                extra = bodyBounds.top - top;
+            }
+            showTray(ime, keys, visible, height + extra, extra > 0 ? row : null, extra);
         });
     }
 
@@ -130,8 +189,16 @@ public final class StickerPanel {
                 && variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
     }
 
-    private static void showTray(InputMethodService ime, View keys, android.graphics.Rect area, int height) {
-        StickerTray tray = new StickerTray(ime, keys, StickerPanel::closeTray, () -> pick(ime),
+    private static void showTray(InputMethodService ime, View keys, Rect area, int height,
+                                 View header, int headerHeight) {
+        // Leave the original panel, its rounded outline and live blur in place.
+        // Alpha preserves the exact IME geometry and keeps the popup anchor attached.
+        boolean overlay = header != null;
+        int keysAccessibility = keys.getImportantForAccessibility();
+        int headerAccessibility = overlay ? header.getImportantForAccessibility() : 0;
+        float keysAlpha = keys.getAlpha();
+        float headerAlpha = overlay ? header.getAlpha() : 1f;
+        StickerTray tray = new StickerTray(ime, keys, headerHeight, StickerPanel::closeTray, () -> pick(ime),
                 file -> insert(ime, file, StickerPanel::closeTray));
         // A touchable IME subwindow gets its own input channel. Gboard's gesture
         // dispatch and the host app cannot receive taps inside this rectangle.
@@ -141,13 +208,32 @@ public final class StickerPanel {
         popup.setOutsideTouchable(true);
         popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
         popup.setAnimationStyle(0);
+        View.OnLayoutChangeListener resize = (v, l, t, r, b, ol, ot, or, ob) -> {
+            if (active == popup && (l != ol || t != ot || r != or || b != ob)) closeTray();
+        };
         popup.setOnDismissListener(() -> {
+            keys.removeOnLayoutChangeListener(resize);
+            if (overlay) {
+                header.removeOnLayoutChangeListener(resize);
+                keys.setImportantForAccessibility(keysAccessibility);
+                header.setImportantForAccessibility(headerAccessibility);
+                if (keys.getAlpha() == 0f) keys.setAlpha(keysAlpha);
+                if (header.getAlpha() == 0f) header.setAlpha(headerAlpha);
+            }
             if (active == popup) active = null;
         });
         active = popup;
         try {
             // Anchor at the bottom of the visible keys, including in one-handed mode.
             popup.showAsDropDown(keys, area.left, area.bottom - keys.getHeight() - height, Gravity.LEFT);
+            if (popup.isShowing() && overlay) {
+                keys.addOnLayoutChangeListener(resize);
+                header.addOnLayoutChangeListener(resize);
+                keys.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                keys.setAlpha(0f);
+                header.setAlpha(0f);
+            }
         } catch (WindowManager.BadTokenException | IllegalStateException e) {
             closeTray();
             Toast.makeText(ime, vi(ime) ? "Không mở được bảng sticker" : "Could not open stickers",

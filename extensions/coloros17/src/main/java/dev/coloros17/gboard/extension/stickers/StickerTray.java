@@ -8,6 +8,10 @@ import android.graphics.drawable.*;
 import android.util.LruCache;
 import android.view.*;
 import android.widget.*;
+import dev.coloros17.gboard.extension.drawable.CouiGlassKeyDrawable;
+import dev.coloros17.gboard.extension.drawable.CouiVectorIcons;
+import dev.coloros17.gboard.extension.theme.ColorOs17Palette;
+import dev.coloros17.gboard.extension.theme.ColorOs17Prefs;
 import java.io.File;
 import java.util.function.Consumer;
 
@@ -18,6 +22,7 @@ final class StickerTray extends LinearLayout {
     private final TextView title, action;
     private final boolean vietnamese;
     private final int ink;
+    private final Drawable addBackground;
     private File pending;
 
     static int dp(Context c, int size) {
@@ -41,7 +46,7 @@ final class StickerTray extends LinearLayout {
         return fallback;
     }
 
-    StickerTray(Context c, View keys, Runnable close, Runnable add, Consumer<File> select) {
+    StickerTray(Context c, View keys, int headerHeight, Runnable close, Runnable add, Consumer<File> select) {
         super(c);
         Configuration config = getResources().getConfiguration();
         vietnamese = "vi".equals(config.getLocales().get(0).getLanguage());
@@ -52,26 +57,32 @@ final class StickerTray extends LinearLayout {
         }
         int background = keyboardColor(keys, fallback);
         boolean dark = Color.luminance(background) < .36f;
-        ink = dark ? 0xffe3e5e8 : 0xff303134;
+        ColorOs17Prefs.Config cfg = ColorOs17Prefs.snapshot(c);
+        ColorOs17Palette palette = ColorOs17Palette.resolve(c, cfg);
+        ink = cfg.enabled ? palette.primaryText : (dark ? 0xffe3e5e8 : 0xff303134);
         setOrientation(VERTICAL);
         setClickable(true);
-        setBackgroundColor(background);
+        setBackgroundColor(headerHeight > 0 ? Color.TRANSPARENT : background);
         setPadding(px(6), 0, px(6), px(4));
 
         LinearLayout bar = new LinearLayout(c);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        addView(bar, new LayoutParams(-1, px(48)));
-        TextView back = text("←", 23, ink);
+        addView(bar, new LayoutParams(-1, Math.max(px(48), headerHeight)));
+        ImageView back = new ImageView(c);
+        back.setImageDrawable(CouiVectorIcons.create(CouiVectorIcons.ICON_BACK_ARROW,
+                getResources().getDisplayMetrics().density, ink, 22f));
+        back.setScaleType(ImageView.ScaleType.CENTER);
         back.setContentDescription(label("Quay lại bàn phím", "Back to keyboard"));
-        back.setBackground(tile(Color.TRANSPARENT, 24));
+        back.setBackground(button(cfg, palette));
+        addBackground = button(cfg, palette);
         back.setOnClickListener(v -> {
             if (pending == null) close.run();
             else confirm(null);
         });
         bar.addView(back, new LayoutParams(px(48), px(48)));
-        title = text("", 16, ink);
+        title = text("", 19, ink);
         title.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setTypeface(Typeface.DEFAULT);
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(px(4),0,0,0);
@@ -126,6 +137,18 @@ final class StickerTray extends LinearLayout {
         return v;
     }
 
+    private Drawable button(ColorOs17Prefs.Config cfg, ColorOs17Palette palette) {
+        float density = getResources().getDisplayMetrics().density;
+        CouiGlassKeyDrawable bg = new CouiGlassKeyDrawable(null,
+                CouiGlassKeyDrawable.ROLE_CIRCLE_PILL, density, null, null, false);
+        boolean contour = cfg.contourEnabled && cfg.keyContourEnabled;
+        bg.updateStyle(palette.circlePillFill, palette.modifierActivatedFill, px(18),
+                contour ? palette.circleContourLineAlpha : 0f,
+                contour ? palette.circleInnerGlowAlpha : 0f,
+                palette.dark, palette.keyShadowColor, cfg.version);
+        return new InsetDrawable(bg, px(8));
+    }
+
     private Drawable tile(int color, int radius) {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
@@ -138,10 +161,10 @@ final class StickerTray extends LinearLayout {
         boolean normal = file == null;
         title.setText(normal ? label("Nhãn dán", "Stickers") : label("Xóa sticker này?", "Delete sticker?"));
         action.setText(normal ? "+" : label("Xóa", "Delete"));
-        action.setTextSize(normal ? 29 : 15);
+        action.setTextSize(normal ? 25 : 15);
         action.setContentDescription(normal ? label("Thêm ảnh", "Add images") : label("Xóa", "Delete"));
-        action.setBackground(tile(Color.TRANSPARENT, 24));
-        action.setTextColor(normal ? ink : (ink == 0xffe3e5e8 ? 0xffffafb5 : 0xffb3261e));
+        action.setBackground(normal ? addBackground : tile(0x22ef5261, 24));
+        action.setTextColor(normal ? ink : (Color.luminance(ink) > .5f ? 0xffffafb5 : 0xffb3261e));
         grid.invalidateViews();
     }
 
