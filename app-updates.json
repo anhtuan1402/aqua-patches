@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-27T10:40:47",
-  "bundle_version": "1.25.4",
+  "updated_at": "2026-12-27T12:00:56",
+  "bundle_version": "1.25.5",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
@@ -19,8 +19,8 @@
     },
     "locket": {
       "package": "com.locket.Locket",
-      "version": "1.25.1",
-      "notes": "* fix(locket): update R8 mappings for Locket Widget 2.6.2 (3d00bd6)"
+      "version": "1.25.5",
+      "notes": "* feat(locket): refine simulated overlay visibility, add filter toggle and bump v1.25.5 (8da4789)"
     },
     "blockblast": {
       "package": "com.block.juggle",
@@ -29,8 +29,8 @@
     },
     "gboard": {
       "package": "com.google.android.inputmethod.latin",
-      "version": "1.25.4",
-      "notes": "* fix(gboard): guard action release before native layout changes and version test bundles (c841308)\n* fix(gboard): retain last frame while hiding, confirm settings reset and restore sticker-only archives (32aac1b)\n* feat(gboard): save and restore portable backups without a password, keep encrypted archive support (251bd68)\n* feat(gboard): add encrypted automatic backups, localize Aqua Settings and preserve styling during IME hide (bc7cb77)\n* fix(gboard): import transparent stickers directly and simplify the keyboard tray, removing AI and editor dependencies (4a5218f)\n* feat(gboard): embed pretrained U2NetP with offline ONNX inference for ARM64 sticker cutouts (36d0e68)\n* feat(gboard): offline sticker cutouts with adaptive Gaussian mixtures, mask brushes, custom outlines and preview (c08100e)\n* fix(gboard): anchor touchable sticker popup to visible keyboard rows and launch the system photo picker (7e1b890)\n* fix(gboard): keep the sticker tray in the keyboard touch area with inline controls and custom icon (71fd096)\n* feat(gboard): register Aqua Stickers as a native toolbar action instead of a floating button (55c807f)\n* feat(gboard): expand clipboard history and add encrypted text backup and restore (f95eb58)\n* feat(gboard): add optional local sticker tray with image import and inline PNG sharing (b291e2e)\n* fix(gboard): hook shared expiry, both int limit reads and actual preview views on 18.8.4 (e68def7)\n* fix(gboard): retain Aqua settings position and gate clipboard expiry and preview on verified hook sites (6f2e27b)"
+      "version": "1.25.5",
+      "notes": "* fix(gboard): retain only the latest verified automatic backup (ded7d36)\n* fix(gboard): replace the toolbar with sticker controls over the live keyboard backdrop (e0aa740)"
     },
     "mihome": {
       "package": "com.xiaomi.smarthome",
