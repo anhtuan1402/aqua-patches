@@ -146,9 +146,13 @@ public final class LocketPreviewWarp {
     public static void applyLiveEffect(ViewGroup previewView) {
         if (previewView == null || !previewView.isAttachedToWindow()) return;
         String activeId = LocketFilmStyle.presetFor(LocketSettings.getFilmStyleId()).id;
-        boolean bypass = !LocketSettings.cameraPatchRegistered()
-            || LocketFilmStyle.ORIGINAL_ID.equals(activeId);
+        boolean enabled = LocketSettings.cameraPatchRegistered()
+            && !LocketFilmStyle.ORIGINAL_ID.equals(activeId);
+        boolean rendered = applyShader(previewView, activeId, !enabled);
+        LocketCameraHud.updatePreviewTint(previewView, activeId, enabled, rendered);
+    }
 
+    private static boolean applyShader(ViewGroup previewView, String activeId, boolean bypass) {
         if (Build.VERSION.SDK_INT >= 31) {
             // Never set RenderEffect on PreviewView itself: if it hosts a SurfaceView,
             // an opaque shader covers the SurfaceView punch-hole in solid black.
@@ -157,7 +161,7 @@ public final class LocketPreviewWarp {
 
         TextureView tv = findTextureView(previewView);
         if (tv == null) {
-            return;
+            return false;
         }
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -165,12 +169,12 @@ public final class LocketPreviewWarp {
                 if (bypass) {
                     tv.setTag(RETRY_TAG_KEY, null);
                     tv.setRenderEffect(null);
-                    return;
+                    return false;
                 }
                 if (!tv.isAvailable() || tv.getWidth() <= 0 || tv.getHeight() <= 0) {
                     tv.setRenderEffect(null);
                     scheduleEffectRetry(previewView, tv);
-                    return;
+                    return false;
                 }
                 tv.setTag(RETRY_TAG_KEY, null);
                 LocketFilmStyle.Preset preset = LocketFilmStyle.presetFor(activeId);
@@ -189,10 +193,12 @@ public final class LocketPreviewWarp {
                 shader.setFloatUniform("uHalation", (float) preset.halation);
                 shader.setFloatUniform("uBloom", (float) preset.bloom);
                 tv.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "inputShader"));
+                return true;
             } catch (Throwable t) {
                 tv.setRenderEffect(null);
             }
         }
+        return false;
     }
 
     private static void scheduleEffectRetry(ViewGroup previewView, TextureView tv) {

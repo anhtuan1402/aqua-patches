@@ -252,6 +252,7 @@ public final class LocketCameraHud {
                 (ViewGroup) content, preview, TMP_PV_LOC[1] + preview.getHeight());
         if (!visible) {
             if (hud.getVisibility() != View.GONE) {
+                hud.setBackground(null);
                 hud.setVisibility(View.GONE);
                 collapseCarousel();
                 restoreBrightness(activity);
@@ -292,6 +293,7 @@ public final class LocketCameraHud {
             checkedPreview = new WeakReference<>(preview);
             lastCameraScreenCheckMs = android.os.SystemClock.uptimeMillis();
             if (!lastCameraScreenActive) {
+                hudRoot.setBackground(null);
                 hudRoot.setVisibility(View.GONE);
                 collapseCarousel();
                 restoreBrightness(activity);
@@ -617,6 +619,57 @@ public final class LocketCameraHud {
             lp.screenBrightness = 1f;
             activity.getWindow().setAttributes(lp);
         }
+    }
+
+    // A camera-local background stays behind frames and controls. It cannot be
+    // composited into the stored bitmap or cover a separate photo viewer.
+    static void updatePreviewTint(ViewGroup preview, String id, boolean enabled, boolean rendered) {
+        View hud = findByTag(preview, HUD_ROOT_TAG);
+        if (hud == null) return;
+        boolean show = enabled && !rendered && preview == LocketPreviewWarp.getActivePreviewView()
+            && checkedPreview.get() == preview && lastCameraScreenActive
+            && hud.getVisibility() == View.VISIBLE && visibleCamera(preview)
+            && !LocketPhotobooth.isSessionActive();
+        if (!show) {
+            if (hud.getBackground() != null) hud.setBackground(null);
+            return;
+        }
+        LocketFilmStyle.Preset preset = LocketFilmStyle.presetFor(id);
+        int[] rgb = LocketFilmStyle.applyToPixel(preset, 200, 180, 160, 50, 50, 100, 100);
+        int alpha = preset.saturation <= 0.01 ? 0x36 : 0x24;
+        hud.setBackgroundColor(Color.argb(alpha, rgb[0], rgb[1], rgb[2]));
+    }
+
+    private static void disableFilters(Activity activity) {
+        LocketSettings.setFilmStyleId(LocketFilmStyle.ORIGINAL_ID);
+        LocketSettings.setBeautyPresetId(LocketBeautyEngine.NONE_ID);
+        savedCarouselScrollX = 0;
+        collapseCarousel();
+        ViewGroup preview = cameraPreview(activity);
+        if (preview != null) LocketPreviewWarp.applyLiveEffect(preview);
+        refreshHud(activity);
+    }
+
+    private static TextView filterOffButton(Activity activity, Dialog dialog) {
+        TextView button = new TextView(activity);
+        button.setText(dialog == null ? "Tắt" : "Tắt filter");
+        button.setContentDescription("Tắt bộ lọc màu và làm đẹp");
+        button.setTextColor(0xFFFFC34A);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setPadding(dp(activity, 10), 0, dp(activity, 10), 0);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(activity, 24));
+        pill.setColor(0x20FFB000);
+        pill.setStroke(dp(activity, 1), 0x44FFB000);
+        button.setBackground(pill);
+        button.setOnClickListener(v -> {
+            if (dialog != null) dialog.dismiss();
+            disableFilters(activity);
+        });
+        return button;
     }
 
     /**
@@ -1023,7 +1076,7 @@ public final class LocketCameraHud {
                 savedCarouselScrollX = scroll.getScrollX();
                 LocketSettings.setFilmStyleId(preset.id);
                 updateCarouselSelectionInPlace(activity, bar, preset.id);
-                ViewGroup preview = findPreviewView(activity);
+                ViewGroup preview = cameraPreview(activity);
                 if (preview != null) {
                     LocketPreviewWarp.applyLiveEffect(preview);
                 }
@@ -1045,6 +1098,12 @@ public final class LocketCameraHud {
         sLp.leftMargin = dp(activity, 8);
         sLp.rightMargin = dp(activity, 8);
         bar.addView(scroll, sLp);
+        if (cameraEnabled) {
+            LinearLayout.LayoutParams off = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, circleSize);
+            off.rightMargin = dp(activity, 6);
+            bar.addView(filterOffButton(activity, null), off);
+        }
 
         // Right circular Filter Drawer button (stacked-cameras icon)
         FrameLayout sheetBtn = new FrameLayout(activity);
@@ -1155,6 +1214,11 @@ public final class LocketCameraHud {
             dialog.dismiss();
             LocketSettingsPage.show(activity);
         });
+        if (LocketSettings.cameraPatchRegistered()) {
+            header.addView(filterOffButton(activity, dialog), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 40)));
+            header.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
         header.addView(aquaBtn);
         root.addView(header);
 
