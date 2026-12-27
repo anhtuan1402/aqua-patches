@@ -62,6 +62,7 @@ public final class LocketCameraHud {
     };
 
     private static final Object HUD_ROOT_TAG = new Object();
+    private static final Object CAROUSEL_HOST_TAG = new Object();
     private static final Object HUD_TAG = new Object();
     private static final Object TIMER_TAG = new Object();
     private static final Object COUNTDOWN_TAG = new Object();
@@ -158,7 +159,15 @@ public final class LocketCameraHud {
 
     public static void collapseCarousel() {
         carouselExpanded = false;
+        carouselAnimating = false;
         lastHudState = null;
+        Activity activity = installedActivity.get();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            removeCarouselHost(activity);
+        } else {
+            MAIN.post(() -> removeCarouselHost(activity));
+        }
     }
 
     public static boolean isCarouselExpanded() {
@@ -234,40 +243,63 @@ public final class LocketCameraHud {
 
     private static void syncHudPositionFast(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        View contentView = activity.findViewById(android.R.id.content);
+        ViewGroup content = (contentView instanceof ViewGroup) ? (ViewGroup) contentView : null;
         ViewGroup preview = cameraPreview(activity);
         if (preview == null) {
+            removeCarouselHost(content);
             restoreBrightness(activity);
             return;
         }
         View hud = findByTag(preview, HUD_ROOT_TAG);
         if (hud == null) {
+            removeCarouselHost(content);
             // CameraX can replace all PreviewView children when switching lenses.
             if (visibleCamera(preview)) scheduleRefresh(activity);
             return;
         }
-        View content = activity.findViewById(android.R.id.content);
-        if (!(content instanceof ViewGroup)) return;
+        if (content == null) return;
         preview.getLocationOnScreen(TMP_PV_LOC);
         boolean visible = visibleCamera(preview) && isCameraScreenActiveFast(activity,
-                (ViewGroup) content, preview, TMP_PV_LOC[1] + preview.getHeight());
+                content, preview, TMP_PV_LOC[1] + preview.getHeight());
         if (!visible) {
             if (hud.getVisibility() != View.GONE) {
                 hud.setBackground(null);
                 hud.setVisibility(View.GONE);
-                collapseCarousel();
                 restoreBrightness(activity);
+            }
+            if (carouselExpanded || findByTag(content, CAROUSEL_HOST_TAG) != null) {
+                collapseCarousel();
+                removeCarouselHost(content);
             }
             return;
         }
         if (hud.getVisibility() != View.VISIBLE) {
+            if (!carouselExpanded) {
+                removeCarouselHost(content);
+            }
             // Populate controls again before showing a reused camera.
             scheduleRefresh(activity);
             return;
         }
-        if (LocketPhotobooth.isSessionActive()) {
+        View carouselHost = findByTag(content, CAROUSEL_HOST_TAG);
+        if (!carouselExpanded && carouselHost != null) {
+            content.removeView(carouselHost);
+            carouselHost = null;
+        }
+        boolean pbActive = LocketPhotobooth.isSessionActive();
+        if (carouselHost != null || pbActive) {
             content.getLocationOnScreen(TMP_CONTENT_LOC);
-            LocketPhotobooth.syncOverlayPositionFast(TMP_PV_LOC[0] - TMP_CONTENT_LOC[0],
-                    TMP_PV_LOC[1] - TMP_CONTENT_LOC[1], preview.getWidth(), preview.getHeight());
+            int relLeft = TMP_PV_LOC[0] - TMP_CONTENT_LOC[0];
+            int relTop = TMP_PV_LOC[1] - TMP_CONTENT_LOC[1];
+            int pvW = preview.getWidth();
+            int pvH = preview.getHeight();
+            if (carouselHost != null) {
+                syncCarouselHostPositionFast(carouselHost, relLeft, relTop, pvW, pvH);
+            }
+            if (pbActive) {
+                LocketPhotobooth.syncOverlayPositionFast(relLeft, relTop, pvW, pvH);
+            }
         }
     }
 
@@ -282,7 +314,10 @@ public final class LocketCameraHud {
             ViewGroup content = (ViewGroup) contentView;
 
             ViewGroup preview = cameraPreview(activity);
-            if (preview == null) return;
+            if (preview == null) {
+                removeCarouselHost(content);
+                return;
+            }
             FrameLayout hudRoot = ensureHudRoot(activity, preview);
             int[] pvLoc = new int[2];
             preview.getLocationOnScreen(pvLoc);
@@ -296,6 +331,7 @@ public final class LocketCameraHud {
                 hudRoot.setBackground(null);
                 hudRoot.setVisibility(View.GONE);
                 collapseCarousel();
+                removeCarouselHost(content);
                 restoreBrightness(activity);
                 return;
             }
@@ -309,7 +345,7 @@ public final class LocketCameraHud {
             ensureLiveAnimatedOverlay(activity, hudRoot, pbActive);
             ensureGridOverlay(hudRoot);
             ensureTimerPill(activity, hudRoot, pbActive);
-            ensureHudControl(activity, hudRoot, pbActive);
+            ensureHudControl(activity, content, preview, hudRoot, pbActive);
             if (pbActive) {
                 LocketPhotobooth.syncOverlayWithPreview(activity, preview);
             }
@@ -508,7 +544,7 @@ public final class LocketCameraHud {
     }
 
     private static View findComposeView(ViewGroup group) {
-        if (group == null || group.getTag() == HUD_ROOT_TAG) return null;
+        if (group == null || group.getTag() == HUD_ROOT_TAG || group.getTag() == CAROUSEL_HOST_TAG) return null;
         if (group.getClass().getName().contains("AndroidComposeView")) return group;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
@@ -554,6 +590,77 @@ public final class LocketCameraHud {
         return hudRoot;
     }
 
+    /**
+     * Lightweight viewfinder-clipped overlay mounted directly on android.R.id.content ONLY while
+     * the inline filter carousel is expanded, so the opaque filter capsule renders above Locket's
+     * Compose bottom buttons (Photo/Video & Zoom) at the exact same bottom row without jumping.
+     */
+    private static FrameLayout ensureCarouselHost(Activity activity, ViewGroup content, ViewGroup preview) {
+        View existing = findByTag(content, CAROUSEL_HOST_TAG);
+        FrameLayout host;
+        if (existing instanceof FrameLayout) {
+            host = (FrameLayout) existing;
+        } else {
+            if (existing != null) content.removeView(existing);
+            host = new FrameLayout(activity);
+            host.setTag(CAROUSEL_HOST_TAG);
+            host.setClickable(false);
+            host.setFocusable(false);
+            clipToViewfinderCorners(host);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                Math.max(1, preview.getWidth()), Math.max(1, preview.getHeight()));
+            lp.gravity = Gravity.TOP | Gravity.START;
+            content.addView(host, lp);
+        }
+        content.getLocationOnScreen(TMP_CONTENT_LOC);
+        preview.getLocationOnScreen(TMP_PV_LOC);
+        syncCarouselHostPositionFast(host,
+            TMP_PV_LOC[0] - TMP_CONTENT_LOC[0],
+            TMP_PV_LOC[1] - TMP_CONTENT_LOC[1],
+            preview.getWidth(),
+            preview.getHeight());
+        if (host.getVisibility() != View.VISIBLE) {
+            host.setVisibility(View.VISIBLE);
+        }
+        if (content.getChildAt(content.getChildCount() - 1) != host) {
+            host.bringToFront();
+        }
+        return host;
+    }
+
+    private static void syncCarouselHostPositionFast(View host, int relLeft, int relTop, int pvW, int pvH) {
+        if (host == null || host.getParent() == null || pvW <= 0 || pvH <= 0) return;
+        if (host.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) host.getLayoutParams();
+            if (flp.width != pvW || flp.height != pvH || flp.leftMargin != 0 || flp.topMargin != 0) {
+                flp.gravity = Gravity.TOP | Gravity.START;
+                flp.width = pvW;
+                flp.height = pvH;
+                flp.leftMargin = 0;
+                flp.topMargin = 0;
+                host.setLayoutParams(flp);
+            }
+        }
+        if (host.getTranslationX() != relLeft) host.setTranslationX(relLeft);
+        if (host.getTranslationY() != relTop) host.setTranslationY(relTop);
+    }
+
+    private static void removeCarouselHost(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        View content = activity.findViewById(android.R.id.content);
+        if (content instanceof ViewGroup) {
+            removeCarouselHost((ViewGroup) content);
+        }
+    }
+
+    private static void removeCarouselHost(ViewGroup content) {
+        if (content == null) return;
+        View existing = findByTag(content, CAROUSEL_HOST_TAG);
+        if (existing != null) {
+            content.removeView(existing);
+        }
+    }
+
     static ViewGroup findPreviewView(Activity activity) {
         ViewGroup tracked = LocketPreviewWarp.getActivePreviewView();
         if (tracked != null && isPreviewVisiblyOnScreen(tracked)) return tracked;
@@ -565,7 +672,7 @@ public final class LocketCameraHud {
     }
 
     private static ViewGroup scanForPreview(ViewGroup group) {
-        if (group.getTag() == HUD_ROOT_TAG) return null;
+        if (group.getTag() == HUD_ROOT_TAG || group.getTag() == CAROUSEL_HOST_TAG) return null;
         String name = group.getClass().getName();
         if ((name.contains("PreviewView") || hasSurfaceProviderMethod(group))
                 && group.getVisibility() == View.VISIBLE && group.getWidth() > 0) {
@@ -874,12 +981,21 @@ public final class LocketCameraHud {
      * camera carousel (cleanly hides Locket's bottom-left Photo/Video toggle while open and
      * preserves horizontal scroll position without jumping back to index 0).
      */
-    private static void ensureHudControl(Activity activity, ViewGroup container, boolean pbActive) {
+    private static void ensureHudControl(
+        Activity activity,
+        ViewGroup content,
+        ViewGroup preview,
+        ViewGroup container,
+        boolean pbActive
+    ) {
         boolean cameraEnabled = LocketSettings.cameraPatchRegistered();
         boolean photoboothEnabled = LocketSettings.photoboothPatchRegistered();
-        View existing = findByTag(container, HUD_TAG);
+        View existingFab = findByTag(container, HUD_TAG);
         if (pbActive || (!cameraEnabled && !photoboothEnabled)) {
-            if (existing != null) existing.setVisibility(View.GONE);
+            if (existingFab != null) existingFab.setVisibility(View.GONE);
+            carouselExpanded = false;
+            carouselAnimating = false;
+            removeCarouselHost(content);
             lastHudState = null;
             return;
         }
@@ -901,18 +1017,17 @@ public final class LocketCameraHud {
             + ":" + (carouselExpanded ? "open" : (activeStyle + "|" + activeBeauty))
             + ":" + frameActive + ":" + pbCount
             + ":" + fabSize + ":" + fabBotM + ":" + fabSideM;
-        if (existing != null && structuralState.equals(lastHudState)) {
-            if (carouselExpanded && existing instanceof LinearLayout) {
-                updateCarouselSelectionInPlace(activity, (LinearLayout) existing, activeStyle);
-            }
-            return;
-        }
-        lastHudState = structuralState;
-        if (existing != null) {
-            container.removeView(existing);
-        }
 
         if (!carouselExpanded) {
+            removeCarouselHost(content);
+            if (existingFab != null && structuralState.equals(lastHudState)) {
+                return;
+            }
+            lastHudState = structuralState;
+            if (existingFab != null) {
+                container.removeView(existingFab);
+            }
+
             boolean filterActive = cameraEnabled
                 && (!LocketFilmStyle.ORIGINAL_ID.equals(activeStyle)
                     || LocketBeautyEngine.isActive(activeBeauty));
@@ -975,8 +1090,23 @@ public final class LocketCameraHud {
             return;
         }
 
-        // Expanded floating frosted-glass camera capsule: [ ✕ | cam1 cam2 cam3 ... | filter ]
-        // Opaque enough (0xF4141418) to cleanly cover Locket's bottom Compose buttons without bleed-through.
+        // Expanded floating opaque camera capsule: [ ✕ | cam1 cam2 cam3 ... | filter ]
+        // Mounted inside CAROUSEL_HOST_TAG above AndroidComposeView at the exact same bottom row
+        // as the FAB so it cleanly covers Locket's Photo/Video & Zoom buttons without jumping up.
+        if (existingFab != null) {
+            container.removeView(existingFab);
+        }
+        FrameLayout carouselHost = ensureCarouselHost(activity, content, preview);
+        View existingBar = findByTag(carouselHost, HUD_TAG);
+        if (existingBar instanceof LinearLayout && structuralState.equals(lastHudState)) {
+            updateCarouselSelectionInPlace(activity, (LinearLayout) existingBar, activeStyle);
+            return;
+        }
+        lastHudState = structuralState;
+        if (existingBar != null) {
+            carouselHost.removeView(existingBar);
+        }
+
         LinearLayout bar = new LinearLayout(activity);
         bar.setTag(HUD_TAG);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -987,9 +1117,11 @@ public final class LocketCameraHud {
         bar.setClipChildren(true);
         bar.setClipToPadding(true);
         int circleSize = Math.max(dp(activity, 36), Math.min(dp(activity, 40), fabSize));
+        int barMinH = Math.max(dp(activity, 52), fabSize + dp(activity, 10));
+        bar.setMinimumHeight(barMinH);
         bar.setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6));
         GradientDrawable barBg = new GradientDrawable();
-        barBg.setColor(0xF4141418);
+        barBg.setColor(0xFF16161B);
         barBg.setCornerRadius(dp(activity, 26));
         barBg.setStroke(dp(activity, 1), 0x2EFFFFFF);
         bar.setBackground(barBg);
@@ -1007,9 +1139,12 @@ public final class LocketCameraHud {
                 .setInterpolator(new android.view.animation.AccelerateInterpolator(1.4f))
                 .withEndAction(() -> {
                     carouselAnimating = false;
-                    carouselExpanded = false;
-                    lastHudState = null;
-                    refreshHud(activity);
+                    if (carouselExpanded) {
+                        carouselExpanded = false;
+                        lastHudState = null;
+                        removeCarouselHost(activity);
+                        refreshHud(activity);
+                    }
                 })
                 .start();
         });
@@ -1047,9 +1182,9 @@ public final class LocketCameraHud {
                     LocketSettings.setBeautyPresetId(LocketBeautyEngine.NONE_ID);
                 }
                 updateCarouselSelectionInPlace(activity, bar, preset.id);
-                ViewGroup preview = cameraPreview(activity);
-                if (preview != null) {
-                    LocketPreviewWarp.applyLiveEffect(preview);
+                ViewGroup activePreview = cameraPreview(activity);
+                if (activePreview != null) {
+                    LocketPreviewWarp.applyLiveEffect(activePreview);
                 }
             });
             items.addView(cell);
@@ -1087,14 +1222,12 @@ public final class LocketCameraHud {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.BOTTOM;
-        int sideInset = Math.max(dp(activity, 10), fabSideM - dp(activity, 4));
-        // Position the expanded filter capsule above the native bottom Camera/Video & Zoom buttons
-        // so it never overlaps them even when rendered inside PreviewView.
-        int botInset = fabBotM + fabSize + dp(activity, 12);
+        int sideInset = Math.max(dp(activity, 8), fabSideM - dp(activity, 6));
+        int botInset = Math.max(dp(activity, 6), fabBotM - Math.max(dp(activity, 4), (barMinH - fabSize) / 2));
         lp.leftMargin = sideInset;
         lp.rightMargin = sideInset;
         lp.bottomMargin = botInset;
-        container.addView(bar, lp);
+        carouselHost.addView(bar, lp);
 
         // Smoothly glide the filter strip out from the right button
         bar.setAlpha(0f);
