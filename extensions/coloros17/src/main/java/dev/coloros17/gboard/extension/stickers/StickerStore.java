@@ -26,21 +26,19 @@ final class StickerStore {
     }
 
     // Snapshot each selection once. Never follow a different stream on the second decode.
-    static boolean add(Context context, Uri uri) {
+    static Bitmap load(Context context, Uri uri) {
         if (uri == null || !"content".equals(uri.getScheme())
-                || (context.getPackageName() + ".aqua.stickers").equals(uri.getAuthority())) return false;
-        File source = null, output = null;
+                || (context.getPackageName() + ".aqua.stickers").equals(uri.getAuthority())) return null;
+        File source = null;
         try {
-            File dir = StickerProvider.directory(context);
-            if (!dir.isDirectory() && !dir.mkdirs()) return false;
             source = File.createTempFile("import", ".tmp", context.getCacheDir());
             try (InputStream input = context.getContentResolver().openInputStream(uri);
                  OutputStream dest = new FileOutputStream(source)) {
-                if (input == null) return false;
+                if (input == null) return null;
                 byte[] buffer = new byte[16384];
                 int total = 0;
                 for (int n; (n = input.read(buffer)) != -1;) {
-                    if ((total += n) > 20 * 1024 * 1024) return false;
+                    if ((total += n) > 20 * 1024 * 1024) return null;
                     dest.write(buffer, 0, n);
                 }
             }
@@ -48,28 +46,50 @@ final class StickerStore {
             options.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(source.getPath(), options);
             int longest = Math.max(options.outWidth, options.outHeight);
-            if (options.outWidth < 1 || options.outHeight < 1 || longest > 16384) return false;
+            if (options.outWidth < 1 || options.outHeight < 1 || longest > 16384) return null;
             options.inJustDecodeBounds = false;
             options.inSampleSize = 1;
             while (longest / options.inSampleSize > 1024) options.inSampleSize *= 2;
             Bitmap image = BitmapFactory.decodeFile(source.getPath(), options);
-            if (image == null) return false;
+            if (image == null) return null;
+            int orientation = 1;
+            try {
+                orientation = new android.media.ExifInterface(source).getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION, 1);
+            } catch (IOException ignored) { /* PNG/WebP without EXIF */ }
+            android.graphics.Matrix rotate = new android.graphics.Matrix();
+            if (orientation == 2 || orientation == 4 || orientation == 5 || orientation == 7)
+                rotate.postScale(-1, 1);
+            if (orientation == 3 || orientation == 4) rotate.postRotate(180);
+            if (orientation == 5 || orientation == 8) rotate.postRotate(-90);
+            if (orientation == 6 || orientation == 7) rotate.postRotate(90);
+            if (!rotate.isIdentity())
+                image = Bitmap.createBitmap(image, 0, 0, image.getWidth(), image.getHeight(), rotate, true);
             int w = image.getWidth(), h = image.getHeight();
-            float scale = Math.min(1f, 512f / Math.max(w, h));
+            float scale = Math.min(1f, 464f / Math.max(w, h));
             Bitmap resized = Bitmap.createScaledBitmap(image, Math.max(1, Math.round(w * scale)),
                     Math.max(1, Math.round(h * scale)), true);
+            return resized;
+        } catch (IOException | RuntimeException ignored) {
+            return null;
+        } finally {
+            if (source != null) source.delete();
+        }
+    }
+
+    static boolean save(Context context, Bitmap image) {
+        File output = null;
+        try {
+            File dir = StickerProvider.directory(context);
+            if (!dir.isDirectory() && !dir.mkdirs()) return false;
             output = File.createTempFile("sticker", ".tmp", dir);
             try (OutputStream dest = new FileOutputStream(output)) {
-                if (!resized.compress(Bitmap.CompressFormat.PNG, 100, dest)) return false;
-            } finally {
-                resized.recycle();
-                if (image != resized) image.recycle();
+                if (!image.compress(Bitmap.CompressFormat.PNG, 100, dest)) return false;
             }
             return output.renameTo(new File(dir, UUID.randomUUID().toString().replace("-", "") + ".png"));
         } catch (IOException | RuntimeException ignored) {
             return false;
         } finally {
-            if (source != null) source.delete();
             if (output != null) output.delete();
         }
     }

@@ -17,7 +17,7 @@ internal val gboardAquaExtensionPatch = patch(description = "Shared Aqua runtime
 @Suppress("unused")
 val gboardPersonalStickersPatch = patch(
     name = "Aqua Personal Stickers",
-    description = "Save images in a private sticker tray. Drag Aqua Stickers from the Gboard tools menu onto the toolbar to insert PNGs in supported chats.",
+    description = "Create stickers with offline background removal, brushes and custom outlines. Drag Aqua Stickers from the Gboard tools menu onto the toolbar to insert PNGs in supported chats.",
     default = false,
 ) {
     compatibleWith(Constants.COMPATIBILITY_GBOARD)
@@ -110,7 +110,8 @@ val gboardPersonalStickersPatch = patch(
                 app.appendChild(this)
             }
             register("activity", "StickerActivity").apply {
-                setAttributeNS(ns, "android:theme", "@android:style/Theme.Translucent.NoTitleBar")
+                setAttributeNS(ns, "android:theme", "@android:style/Theme.Material.NoActionBar")
+                setAttributeNS(ns, "android:configChanges", "orientation|screenSize|smallestScreenSize|keyboardHidden")
                 setAttributeNS(ns, "android:excludeFromRecents", "true")
                 setAttributeNS(ns, "android:taskAffinity", "")
             }
