@@ -4,23 +4,19 @@ import android.app.job.*;
 import android.content.*;
 import android.net.Uri;
 import android.provider.DocumentsContract;
-import android.security.keystore.*;
 import android.util.Base64;
 import java.io.*;
 import java.security.*;
 import java.util.*;
-import javax.crypto.*;
-import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONArray;
 
 /** Opt-in, change-driven snapshots. All storage operations run on the restore executor. */
 public final class AutoBackup extends JobService {
     private static final int JOB = 0x41514302;
-    private static final String ALIAS = "aqua.backup.wrap.v2";
     private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
     private static Runnable timer;
     static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("aqua_auto_v2", MODE_PRIVATE);
+        return c.getSharedPreferences("aqua_auto_v3", MODE_PRIVATE);
     }
 
     public static void clipboard(ContentProvider provider) {
@@ -54,45 +50,20 @@ public final class AutoBackup extends JobService {
 
     @Override public boolean onStopJob(JobParameters params) { return true; }
 
-    private static SecretKey wrappingKey() throws Exception {
-        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
-        store.load(null);
-        if (store.containsAlias(ALIAS)) return (SecretKey)store.getKey(ALIAS, null);
-        KeyGenerator gen = KeyGenerator.getInstance("AES", "AndroidKeyStore");
-        gen.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
-        return gen.generateKey();
-    }
-
     private static String encode(byte[] bytes) { return Base64.encodeToString(bytes, Base64.NO_WRAP); }
-    private static byte[] value(SharedPreferences p, String name) {
-        return Base64.decode(p.getString(name, ""), Base64.NO_WRAP);
-    }
-
-    static void configure(Context c, Uri folder, int scope, char[] password) {
+    static void configure(Context c, Uri folder, int scope) {
         ClipboardBackup.WORKER.execute(() -> {
-            byte[] key = null;
             try {
-                byte[] salt = AutoArchive.random(16);
-                key = ClipArchive.derive(password, salt);
-                Cipher wrap = Cipher.getInstance("AES/GCM/NoPadding");
-                wrap.init(Cipher.ENCRYPT_MODE, wrappingKey());
-                byte[] secret = wrap.doFinal(key);
                 c.getContentResolver().takePersistableUriPermission(folder,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 SharedPreferences p = prefs(c);
                 String history = p.getString("folder", "").equals(folder.toString()) ?
                         p.getString("files", "[]") : "[]";
                 if (!p.edit().clear().putString("folder", folder.toString()).putString("files", history)
-                        .putString("salt", encode(salt)).putString("iv", encode(wrap.getIV()))
-                        .putString("key", encode(secret)).putInt("scope", scope).commit()) throw new IOException();
+                        .putInt("scope", scope).commit()) throw new IOException();
                 runBackup(c, true);
             } catch (Exception e) {
                 ClipboardBackup.toast(c, "Không thể bật sao lưu. Hãy chọn lại thư mục có quyền ghi.");
-            } finally {
-                Arrays.fill(password, (char)0);
-                if (key != null) Arrays.fill(key, (byte)0);
             }
         });
     }
@@ -100,7 +71,7 @@ public final class AutoBackup extends JobService {
     static void disable(Context c) {
         ClipboardBackup.WORKER.execute(() -> {
             SharedPreferences p = prefs(c);
-            p.edit().remove("scope").remove("dirty").remove("key").remove("iv").remove("salt").apply();
+            p.edit().remove("scope").remove("dirty").apply();
             c.getSystemService(JobScheduler.class).cancel(JOB);
             ClipboardBackup.toast(c, "Đã tắt tự động sao lưu. Các bản đã tạo vẫn được giữ.");
         });
@@ -111,15 +82,11 @@ public final class AutoBackup extends JobService {
         int scope = p.getInt("scope", 0);
         long dirty = p.getLong("dirty", 0);
         if (scope == 0 || (!manual && (dirty == 0 || System.currentTimeMillis() - dirty < 29900))) return;
-        byte[] key = null;
         try {
-            Cipher wrap = Cipher.getInstance("AES/GCM/NoPadding");
-            wrap.init(Cipher.DECRYPT_MODE, wrappingKey(), new GCMParameterSpec(128, value(p,"iv")));
-            key = wrap.doFinal(value(p,"key"));
             List<ClipArchive.Item> clips = (scope & 1) == 0 ? Collections.emptyList() : ClipboardBackup.collect(c);
             File[] images = (scope & 2) == 0 ? new File[0] : AutoArchive.images(c);
             boolean empty = clips.isEmpty() && images.length == 0;
-            if (!empty) save(c.getContentResolver(), p, key, clips, images);
+            if (!empty) save(c.getContentResolver(), p, clips, images);
             synchronized (AutoBackup.class) {
                 SharedPreferences.Editor edit = p.edit().remove("error");
                 if (dirty == p.getLong("dirty", 0)) edit.remove("dirty");
@@ -131,8 +98,6 @@ public final class AutoBackup extends JobService {
             String error = "Sao lưu thất bại. Kiểm tra dung lượng và quyền truy cập thư mục.";
             p.edit().putString("error", error).apply();
             if (manual) ClipboardBackup.toast(c, error);
-        } finally {
-            if (key != null) Arrays.fill(key, (byte)0);
         }
     }
 
@@ -145,7 +110,7 @@ public final class AutoBackup extends JobService {
         return encode(hash.digest());
     }
 
-    private static void save(ContentResolver resolver, SharedPreferences p, byte[] key,
+    private static void save(ContentResolver resolver, SharedPreferences p,
                              List<ClipArchive.Item> clips, File[] images) throws Exception {
         Uri tree = Uri.parse(p.getString("folder", ""));
         Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
@@ -157,7 +122,7 @@ public final class AutoBackup extends JobService {
         try {
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
             try (OutputStream out = new DigestOutputStream(resolver.openOutputStream(file), hash)) {
-                AutoArchive.write(out, key, value(p,"salt"), clips, images);
+                AutoArchive.write(out, clips, images);
             }
             String expected = encode(hash.digest());
             if (!expected.equals(digest(resolver, file))) throw new IOException();

@@ -19,6 +19,15 @@ final class ClipboardBackup {
     static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
 
     static void pick(Activity a, boolean save) {
+        if (save) {
+            new AlertDialog.Builder(a).setTitle("Sao lưu văn bản")
+                    .setMessage("Gồm lịch sử, cả mục đã ghim và bị ẩn. Bỏ qua ảnh và mục được đánh dấu nhạy cảm. Tệp không mã hóa. Ai có tệp đều đọc được nội dung.")
+                    .setPositiveButton("Chọn nơi lưu", (d,w) -> openPicker(a, true))
+                    .setNegativeButton("Hủy", null).show();
+        } else openPicker(a, false);
+    }
+
+    private static void openPicker(Activity a, boolean save) {
         Intent intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType(save ? "application/octet-stream" : "*/*");
         if (save) intent.putExtra(Intent.EXTRA_TITLE, "Aqua-Clipboard.aqc");
@@ -33,54 +42,63 @@ final class ClipboardBackup {
         if ((request != SAVE && request != RESTORE) || result != Activity.RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null || !"content".equals(uri.getScheme())) return;
-        boolean save = request == SAVE;
-        LinearLayout form = new LinearLayout(a);
-        form.setOrientation(LinearLayout.VERTICAL);
-        int inset = Math.round(20 * a.getResources().getDisplayMetrics().density);
-        form.setPadding(inset, 0, inset, 0);
-        EditText first = password(a, form, "Mật khẩu (ít nhất 8 ký tự)");
-        EditText repeat = save ? password(a, form, "Nhập lại mật khẩu") : null;
-        String title = save ? ("Sao lưu") : ("Khôi phục");
-        String info = save
-                ? ("Gồm văn bản đã ghim và lịch sử, kể cả mục bị ẩn. Bỏ qua ảnh và mục được đánh dấu nhạy cảm. Hãy giữ mật khẩu.")
-                : ("Thêm nhãn dán và văn bản chưa có, giữ ngày gốc và trạng thái ghim. Mục cũ có thể hết hạn. Chọn ∞ trước nếu muốn giữ.");
-        AlertDialog dialog = new AlertDialog.Builder(a).setTitle(title).setMessage(info).setView(form)
-                .setNegativeButton(android.R.string.cancel, null).setPositiveButton(title, null).create();
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (first.length() < 8 || (save && !android.text.TextUtils.equals(first.getText(), repeat.getText()))) {
-                first.setError("Kiểm tra lại mật khẩu");
-                return;
+        Context app = a.getApplicationContext();
+        if (request == SAVE) {
+            process(app, uri, true, null);
+            return;
+        }
+        WORKER.execute(() -> {
+            try (DataInputStream in = new DataInputStream(app.getContentResolver().openInputStream(uri))) {
+                int magic = in.readInt();
+                if (magic != AutoArchive.PORTABLE && magic != AutoArchive.MAGIC && magic != ClipArchive.MAGIC)
+                    throw new IOException();
+                a.runOnUiThread(() -> confirmRestore(a, uri, magic != AutoArchive.PORTABLE));
+            } catch (Exception e) {
+                toast(app, "Không đọc được tệp sao lưu Aqua.");
             }
-            char[] secret = new char[first.length()];
-            first.getText().getChars(0, secret.length, secret, 0);
-            first.setText("");
-            if (save) repeat.setText("");
-            dialog.dismiss();
-            Context app = a.getApplicationContext();
-            toast(app, "Đang xử lý…");
-            WORKER.execute(() -> {
-                try {
-                    int count = save ? exportText(app, uri, secret) : restoreText(app, uri, secret);
-                    toast(app, title + " · " + count + (" mục"));
-                } catch (Exception failed) {
-                    toast(app, save ? ("Không thể sao lưu. Kiểm tra tệp và dung lượng.")
-                            : ("Không thể khôi phục. Kiểm tra tệp và mật khẩu."));
-                } finally {
-                    Arrays.fill(secret, '\0');
-                }
-            });
         });
     }
 
-    static EditText password(Activity a, LinearLayout form, String hint) {
-        EditText input = new EditText(a);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        input.setHint(hint);
-        input.setSaveEnabled(false);
-        form.addView(input);
-        return input;
+    private static void confirmRestore(Activity a, Uri uri, boolean legacy) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        AlertDialog.Builder builder = new AlertDialog.Builder(a).setTitle("Khôi phục")
+                .setMessage("Chỉ mở tệp đáng tin cậy. Aqua sẽ thêm văn bản và nhãn dán chưa có, giữ ngày gốc và trạng thái ghim của văn bản."
+                        + (legacy ? "\n\nTệp cũ đã mã hóa. Nhập mật khẩu lúc sao lưu." : ""))
+                .setNegativeButton("Hủy", null);
+        EditText input = legacy ? new EditText(a) : null;
+        if (legacy) {
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            input.setHint("Mật khẩu của bản cũ");
+            input.setSaveEnabled(false);
+            builder.setView(input);
+        }
+        AlertDialog dialog = builder.setPositiveButton("Khôi phục", (d,w) -> {
+            char[] secret = null;
+            if (legacy) {
+                secret = new char[input.length()];
+                input.getText().getChars(0, secret.length, secret, 0);
+                input.setText("");
+            }
+            process(a.getApplicationContext(), uri, false, secret);
+        }).create();
+        if (legacy) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+
+    private static void process(Context app, Uri uri, boolean save, char[] secret) {
+        toast(app, "Đang xử lý…");
+        WORKER.execute(() -> {
+            try {
+                int count = save ? exportText(app, uri) : restoreText(app, uri, secret);
+                toast(app, (save ? "Đã sao lưu " : "Đã khôi phục ") + count + " mục");
+            } catch (Exception failed) {
+                toast(app, save ? "Không thể sao lưu. Kiểm tra tệp và dung lượng."
+                        : secret == null ? "Không thể khôi phục. Kiểm tra tệp sao lưu."
+                        : "Không thể khôi phục. Kiểm tra tệp và mật khẩu cũ.");
+            } finally {
+                if (secret != null) Arrays.fill(secret, (char)0);
+            }
+        });
     }
 
     static void toast(Context c, String message) {
@@ -91,11 +109,11 @@ final class ClipboardBackup {
         return Uri.parse("content://" + c.getPackageName() + ".clipboard_content/clips");
     }
 
-    private static int exportText(Context c, Uri file, char[] password) throws Exception {
+    private static int exportText(Context c, Uri file) throws Exception {
         List<Item> items = collect(c);
         if (items.isEmpty()) return 0;
         try (OutputStream out = c.getContentResolver().openOutputStream(file, "wt")) {
-            ClipArchive.write(out, items, password);
+            AutoArchive.write(out, items, new File[0]);
         }
         return items.size();
     }
@@ -123,7 +141,8 @@ final class ClipboardBackup {
             in.mark(4);
             int magic = in.readInt();
             in.reset();
-            if (magic == AutoArchive.MAGIC) return AutoArchive.restore(c, in, password);
+            if (magic == AutoArchive.MAGIC || magic == AutoArchive.PORTABLE) return AutoArchive.restore(c, in, password);
+            if (password == null) throw new IOException();
             items = ClipArchive.read(in, password);
         }
         return merge(c, items);

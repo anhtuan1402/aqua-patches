@@ -4,23 +4,17 @@ import android.content.Context;
 import android.graphics.BitmapFactory;
 import java.io.*;
 import java.nio.ByteBuffer;
-import java.security.SecureRandom;
+import java.security.*;
 import java.util.*;
 import javax.crypto.Cipher;
 import javax.crypto.spec.*;
 
-/** Each record is authenticated against its snapshot and position. Stage images until EOF. */
+/** V3 uses a file checksum for accidental corruption. V2 stays readable with its original password. */
 final class AutoArchive {
     static final int MAGIC = 0x41514302;
     private static final int IMAGE = 2 << 20, TOTAL = 256 << 20;
     private static final String NAME = "[0-9a-f]{32}\\.png";
-    private static final SecureRandom RNG = new SecureRandom();
-
-    static byte[] random(int n) {
-        byte[] bytes = new byte[n];
-        RNG.nextBytes(bytes);
-        return bytes;
-    }
+    static final int PORTABLE = 0x41514303;
 
     private static byte[] read(DataInputStream in, int n) throws IOException {
         byte[] data = new byte[n];
@@ -35,18 +29,15 @@ final class AutoArchive {
         return aes;
     }
 
-    private static void put(DataOutputStream out, byte[] key, byte[] id, int index, byte[] plain) throws Exception {
-        byte[] iv = random(12);
-        byte[] sealed = cipher(Cipher.ENCRYPT_MODE, key, id, index, iv).doFinal(plain);
-        out.writeInt(sealed.length);
-        out.write(iv);
-        out.write(sealed);
+    private static void put(DataOutputStream out, byte[] plain) throws IOException {
+        out.writeInt(plain.length);
+        out.write(plain);
     }
 
     private static DataInputStream get(DataInputStream in, byte[] key, byte[] id, int index) throws Exception {
         int n = in.readInt();
         if (n < 20 || n > (index == 0 ? 12 << 20 : IMAGE) + 64) throw new IOException();
-        byte[] data = cipher(Cipher.DECRYPT_MODE, key, id, index, read(in, 12)).doFinal(read(in, n));
+        byte[] data = key == null ? read(in, n) : cipher(Cipher.DECRYPT_MODE, key, id, index, read(in, 12)).doFinal(read(in, n));
         return new DataInputStream(new ByteArrayInputStream(data));
     }
 
@@ -63,17 +54,15 @@ final class AutoArchive {
         return files;
     }
 
-    static void write(OutputStream stream, byte[] key, byte[] salt, List<ClipArchive.Item> clips,
+    static void write(OutputStream stream, List<ClipArchive.Item> clips,
                       File[] files) throws Exception {
-        DataOutputStream out = new DataOutputStream(stream);
-        byte[] id = random(16);
-        out.writeInt(MAGIC);
-        out.write(salt);
-        out.write(id);
+        MessageDigest hash = MessageDigest.getInstance("SHA-256");
+        DataOutputStream out = new DataOutputStream(new DigestOutputStream(stream, hash));
+        out.writeInt(PORTABLE);
         byte[] text = ClipArchive.encode(clips);
-        put(out, key, id, 0, ByteBuffer.allocate(4 + text.length).putInt(files.length).put(text).array());
+        put(out, ByteBuffer.allocate(4 + text.length).putInt(files.length).put(text).array());
         Arrays.fill(text, (byte) 0);
-        int total = 0, index = 0;
+        int total = 0;
         for (File file : files) {
             long n = file.length();
             if (n < 1 || n > IMAGE || (total += (int)n) > TOTAL) throw new IOException();
@@ -83,15 +72,26 @@ final class AutoArchive {
                 bytes.write(read(in, (int)n));
                 if (in.read() != -1) throw new IOException();
             }
-            put(out, key, id, ++index, bytes.toByteArray());
+            put(out, bytes.toByteArray());
         }
         out.flush();
+        stream.write(hash.digest());
+        stream.flush();
     }
 
     static int restore(Context c, DataInputStream in, char[] password) throws Exception {
-        if (in.readInt() != MAGIC) throw new IOException();
-        byte[] salt = read(in, 16), id = read(in, 16);
-        byte[] key = ClipArchive.derive(password, salt);
+        MessageDigest hash = MessageDigest.getInstance("SHA-256");
+        DataInputStream raw = in;
+        in = new DataInputStream(new DigestInputStream(raw, hash));
+        int version = in.readInt();
+        byte[] id = null, key = null;
+        if (version == MAGIC && password != null) {
+            byte[] salt = read(in, 16);
+            id = read(in, 16);
+            key = ClipArchive.derive(password, salt);
+        } else if (version != PORTABLE || password != null) {
+            throw new IOException();
+        }
         Map<File,File> pending = new LinkedHashMap<>();
         try {
             DataInputStream header = get(in, key, id, 0);
@@ -118,7 +118,9 @@ final class AutoArchive {
                 pending.put(target, tmp);
                 try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(png); }
             }
-            if (in.read() != -1) throw new IOException();
+            if (version == PORTABLE && !MessageDigest.isEqual(hash.digest(), read(raw, 32)))
+                throw new IOException();
+            if (raw.read() != -1) throw new IOException();
             int added = ClipboardBackup.merge(c, clips);
             for (Map.Entry<File,File> e : pending.entrySet()) {
                 if (e.getKey().exists()) continue;
@@ -128,7 +130,7 @@ final class AutoArchive {
             if (count > 0) AutoBackup.changed(c, 2);
             return added;
         } finally {
-            Arrays.fill(key, (byte) 0);
+            if (key != null) Arrays.fill(key, (byte) 0);
             for (File tmp : pending.values()) tmp.delete();
         }
     }

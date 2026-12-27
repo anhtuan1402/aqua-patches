@@ -9,7 +9,7 @@ import javax.crypto.spec.*;
 
 /** Versioned, authenticated, bounded archive. No Android dependencies or device keys. */
 final class ClipArchive {
-    private static final int MAGIC = 0x41514301;
+    static final int MAGIC = 0x41514301;
     private static final int MAX_BYTES = 12 * 1024 * 1024;
     private static final int MAX_ITEMS = 2000;
 

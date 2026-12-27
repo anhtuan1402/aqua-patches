@@ -22,7 +22,7 @@ final class BackupUi {
                 + "\nLần cuối: " + (last == 0 ? "Chưa sao lưu" : DateFormat.getDateTimeInstance().format(new Date(last)))
                 + "\n" + p.getString("error", p.contains("dirty") ? "Đang chờ sao lưu" : "");
         AlertDialog.Builder menu = new AlertDialog.Builder(a).setTitle("Tự động sao lưu")
-                .setMessage(status + "\n\nSau khi dữ liệu thay đổi khoảng 30 giây, Aqua sẽ lưu bản mã hóa vào thư mục bạn chọn. Giữ 3 bản gần nhất. Android có thể trì hoãn khi chạy nền.")
+                .setMessage(status + "\n\nSau khi dữ liệu thay đổi khoảng 30 giây, Aqua sẽ lưu bản không mã hóa vào thư mục bạn chọn. Giữ 3 bản gần nhất. Android có thể trì hoãn khi chạy nền.")
                 .setPositiveButton(scope == 0 ? "Chọn thư mục" : "Đổi cài đặt", (d, w) -> {
                     try {
                         a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -52,28 +52,18 @@ final class BackupUi {
         images.setChecked((scope & 2) != 0);
         form.addView(text);
         form.addView(images);
-        EditText first = ClipboardBackup.password(a, form, "Mật khẩu (ít nhất 8 ký tự)");
-        EditText repeat = ClipboardBackup.password(a, form, "Nhập lại mật khẩu");
         ScrollView scroll = new ScrollView(a);
         scroll.addView(form);
         AlertDialog dialog = new AlertDialog.Builder(a).setTitle("Chọn dữ liệu sao lưu")
-                .setMessage("Văn bản gồm cả mục đã ẩn và đã ghim. Bỏ qua ảnh và mục được đánh dấu nhạy cảm trong bảng nhớ tạm. Hãy giữ mật khẩu để khôi phục sau khi cài lại.")
+                .setMessage("Văn bản gồm cả mục đã ẩn và đã ghim. Bỏ qua ảnh và mục được đánh dấu nhạy cảm trong bảng nhớ tạm. Tệp không mã hóa. Bất kỳ ai đọc được tệp đều có thể xem dữ liệu. Hãy chọn thư mục riêng.")
                 .setView(scroll).setNegativeButton("Hủy", null).setPositiveButton("Bật sao lưu", null).create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             int selected = (text.isChecked() ? 1 : 0) | (images.isChecked() ? 2 : 0);
             if (selected == 0) { ClipboardBackup.toast(a, "Chọn ít nhất một loại dữ liệu"); return; }
-            if (first.length() < 8 || !android.text.TextUtils.equals(first.getText(), repeat.getText())) {
-                first.setError("Kiểm tra lại mật khẩu");
-                return;
-            }
-            char[] secret = new char[first.length()];
-            first.getText().getChars(0, secret.length, secret, 0);
-            first.setText("");
-            repeat.setText("");
             dialog.dismiss();
-            AutoBackup.configure(a.getApplicationContext(), folder, selected, secret);
+            AutoBackup.configure(a.getApplicationContext(), folder, selected);
         });
     }
 }
