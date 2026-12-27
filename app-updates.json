@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-27T12:40:14",
-  "bundle_version": "1.25.7",
+  "updated_at": "2026-12-27T12:59:20",
+  "bundle_version": "1.25.8",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
@@ -19,8 +19,8 @@
     },
     "locket": {
       "package": "com.locket.Locket",
-      "version": "1.25.7",
-      "notes": "* fix(locket): lift filter bar above camera/video button, put off filter first and bump v1.25.7 (28fa97f)"
+      "version": "1.25.8",
+      "notes": "* fix(locket): mount expanded filter carousel above Compose buttons at bottom row and bump v1.25.8 (b763eae)"
     },
     "blockblast": {
       "package": "com.block.juggle",
