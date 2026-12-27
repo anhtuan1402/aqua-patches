@@ -640,38 +640,6 @@ public final class LocketCameraHud {
         hud.setBackgroundColor(Color.argb(alpha, rgb[0], rgb[1], rgb[2]));
     }
 
-    private static void disableFilters(Activity activity) {
-        LocketSettings.setFilmStyleId(LocketFilmStyle.ORIGINAL_ID);
-        LocketSettings.setBeautyPresetId(LocketBeautyEngine.NONE_ID);
-        savedCarouselScrollX = 0;
-        collapseCarousel();
-        ViewGroup preview = cameraPreview(activity);
-        if (preview != null) LocketPreviewWarp.applyLiveEffect(preview);
-        refreshHud(activity);
-    }
-
-    private static TextView filterOffButton(Activity activity, Dialog dialog) {
-        TextView button = new TextView(activity);
-        button.setText(dialog == null ? "Tắt" : "Tắt filter");
-        button.setContentDescription("Tắt bộ lọc màu và làm đẹp");
-        button.setTextColor(0xFFFFC34A);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        button.setTypeface(Typeface.DEFAULT_BOLD);
-        button.setGravity(Gravity.CENTER);
-        button.setSingleLine(true);
-        button.setPadding(dp(activity, 10), 0, dp(activity, 10), 0);
-        GradientDrawable pill = new GradientDrawable();
-        pill.setCornerRadius(dp(activity, 24));
-        pill.setColor(0x20FFB000);
-        pill.setStroke(dp(activity, 1), 0x44FFB000);
-        button.setBackground(pill);
-        button.setOnClickListener(v -> {
-            if (dialog != null) dialog.dismiss();
-            disableFilters(activity);
-        });
-        return button;
-    }
-
     /**
      * Live transparent WebP frame overlay (Idol cutouts, mascots, magazine, REC, etc.)
      * drawn directly on top of the camera viewfinder and composited onto every captured photo.
@@ -1075,6 +1043,9 @@ public final class LocketCameraHud {
             cell.setOnClickListener(v -> {
                 savedCarouselScrollX = scroll.getScrollX();
                 LocketSettings.setFilmStyleId(preset.id);
+                if (LocketFilmStyle.ORIGINAL_ID.equals(preset.id)) {
+                    LocketSettings.setBeautyPresetId(LocketBeautyEngine.NONE_ID);
+                }
                 updateCarouselSelectionInPlace(activity, bar, preset.id);
                 ViewGroup preview = cameraPreview(activity);
                 if (preview != null) {
@@ -1098,12 +1069,6 @@ public final class LocketCameraHud {
         sLp.leftMargin = dp(activity, 8);
         sLp.rightMargin = dp(activity, 8);
         bar.addView(scroll, sLp);
-        if (cameraEnabled) {
-            LinearLayout.LayoutParams off = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, circleSize);
-            off.rightMargin = dp(activity, 6);
-            bar.addView(filterOffButton(activity, null), off);
-        }
 
         // Right circular Filter Drawer button (stacked-cameras icon)
         FrameLayout sheetBtn = new FrameLayout(activity);
@@ -1123,7 +1088,9 @@ public final class LocketCameraHud {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.BOTTOM;
         int sideInset = Math.max(dp(activity, 10), fabSideM - dp(activity, 4));
-        int botInset = Math.max(dp(activity, 8), fabBotM - dp(activity, 4));
+        // Position the expanded filter capsule above the native bottom Camera/Video & Zoom buttons
+        // so it never overlaps them even when rendered inside PreviewView.
+        int botInset = fabBotM + fabSize + dp(activity, 12);
         lp.leftMargin = sideInset;
         lp.rightMargin = sideInset;
         lp.bottomMargin = botInset;
@@ -1214,11 +1181,6 @@ public final class LocketCameraHud {
             dialog.dismiss();
             LocketSettingsPage.show(activity);
         });
-        if (LocketSettings.cameraPatchRegistered()) {
-            header.addView(filterOffButton(activity, dialog), new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 40)));
-            header.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
-        }
         header.addView(aquaBtn);
         root.addView(header);
 
@@ -1233,10 +1195,10 @@ public final class LocketCameraHud {
             LocketFilmStyle.Preset[] allPresets = LocketFilmStyle.presets();
 
             String[][] groups = {
-                {"Kỹ thuật số", "fisheye", "digicam", "cybershot", "bw_noir", "vhs", "grd", "ccd_y2k", "cool_moody"},
+                {"Kỹ thuật số", LocketFilmStyle.ORIGINAL_ID, "fisheye", "digicam", "cybershot", "bw_noir", "vhs", "grd", "ccd_y2k", "cool_moody"},
                 {"Phim", "funsaver", "warm_golden_hour", "cpm35", "classic_u", "film_135sr", "fqs_r", "nt16", "kodak_gold", "fuji_classic", "kx_portra400", "kx_cinestill800t", "leica_m6", "super_8", "tokyo_bw"},
                 {"Lấy liền", "polaroid_600", "instax_mini_12", "inst_c"},
-                {"Đặc biệt", "soft_glow", "meitu_pink", "soda_kr", "paris_dream", "cyberpunk", LocketFilmStyle.ORIGINAL_ID}
+                {"Đặc biệt", "soft_glow", "meitu_pink", "soda_kr", "paris_dream", "cyberpunk"}
             };
 
             for (String[] group : groups) {
@@ -2024,6 +1986,9 @@ public final class LocketCameraHud {
 
             cell.setOnClickListener(v -> {
                 LocketSettings.setFilmStyleId(preset.id);
+                if (LocketFilmStyle.ORIGINAL_ID.equals(preset.id)) {
+                    LocketSettings.setBeautyPresetId(LocketBeautyEngine.NONE_ID);
+                }
                 dialog.dismiss();
                 refreshHud(activity);
             });
@@ -2133,6 +2098,7 @@ public final class LocketCameraHud {
         private static final int SHAPE_VHS = 2;
         private static final int SHAPE_INSTANT = 3;
         private static final int SHAPE_RETRO = 4;
+        private static final int SHAPE_OFF = 5;
 
         private final int shape;
         private final int bodyColor;
@@ -2147,6 +2113,7 @@ public final class LocketCameraHud {
         }
 
         private static int resolveShape(String id) {
+            if (LocketFilmStyle.ORIGINAL_ID.equals(id)) return SHAPE_OFF;
             if ("vhs".equals(id) || "super_8".equals(id) || "nt16".equals(id)) return SHAPE_VHS;
             if ("polaroid_600".equals(id) || "instax_mini_12".equals(id) || "inst_c".equals(id)) return SHAPE_INSTANT;
             if ("funsaver".equals(id) || "warm_golden_hour".equals(id)) return SHAPE_DISPOSABLE;
@@ -2171,7 +2138,22 @@ public final class LocketCameraHud {
             paint.setStyle(Paint.Style.FILL);
             RectF body;
 
-            if (shape == SHAPE_INSTANT) {
+            if (shape == SHAPE_OFF) {
+                float cx = w * 0.5f;
+                float cy = h * 0.5f;
+                float r = Math.min(w, h) * 0.42f;
+                float strokeW = Math.max(2.6f, r * 0.16f);
+                paint.setColor(selected ? 0x33FFB000 : 0x26FFFFFF);
+                canvas.drawCircle(cx, cy, r, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeWidth(strokeW);
+                paint.setColor(selected ? 0xFFFFB000 : 0xCCFFFFFF);
+                canvas.drawCircle(cx, cy, r - strokeW * 0.5f, paint);
+                float off = (r - strokeW * 0.65f) * 0.7071f;
+                canvas.drawLine(cx - off, cy + off, cx + off, cy - off, paint);
+                return;
+            } else if (shape == SHAPE_INSTANT) {
                 // Tall Polaroid / Instant camera silhouette
                 body = new RectF(w * 0.16f, pad, w * 0.84f, h - pad);
                 paint.setColor(bodyColor);

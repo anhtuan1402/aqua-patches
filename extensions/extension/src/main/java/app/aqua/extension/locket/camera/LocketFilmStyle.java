@@ -81,7 +81,7 @@ public final class LocketFilmStyle {
     }
 
     private static final Preset[] PRESETS = {
-        new Preset(ORIGINAL_ID, "Original", 1.0, 1.0, 0, 0, 0, 0, 0, 0),
+        new Preset(ORIGINAL_ID, "Tắt", 1.0, 1.0, 0, 0, 0, 0, 0, 0),
         // Viral iOS Locket / Dazz Cam / 13-Camera presets
         new Preset("cpm35", "CPM35", 1.06, 0.94, 4, 0.42, 0.16, 11, 0.18, 0),
         new Preset("cybershot", "Cybershot", 1.18, 1.10, 6, -0.14, 0.04, 5, 0.08, 0),
