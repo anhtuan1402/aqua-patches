@@ -40,8 +40,7 @@ import app.aqua.extension.locket.settings.LocketSettingsPage;
 
 /**
  * iOS-inspired Camera HUD for Locket 2.5.2:
- * - Mounted on android.R.id.content aligned to PreviewView's live window bounds so
- *   Locket's Compose UI layers never cover or wipe out custom HUD controls.
+ * - Mounted inside the CameraX preview. Viewer pages must draw above the entire camera UI.
  * - Top-center Timer pill (Off / 3s / 5s / 10s)
  * - Bottom-right compact floating filter button (matches Photo/Video toggle)
  * - Expandable inline retro camera-icon carousel (✕ | [cameras...] | 🎞)
@@ -67,7 +66,6 @@ public final class LocketCameraHud {
     private static final Object TIMER_TAG = new Object();
     private static final Object COUNTDOWN_TAG = new Object();
     private static final Object GRID_TAG = new Object();
-    private static final Object TINT_TAG = new Object();
     private static final Object FRAME_OVERLAY_TAG = new Object();
     private static final Object ANIM_OVERLAY_TAG = new Object();
     private static final int OBSERVER_TAG_KEY = 0x51A07E01;
@@ -77,7 +75,6 @@ public final class LocketCameraHud {
     private static final int[] TMP_CONTENT_LOC = new int[2];
     private static final int[] TMP_PV_LOC = new int[2];
     private static final Rect TMP_VIS_RECT = new Rect();
-    private static final Rect TMP_CLIP_RECT = new Rect();
 
     private static final class ButtonMetrics {
         int topBtnSize;
@@ -102,7 +99,8 @@ public final class LocketCameraHud {
     private static String lastElingoCategory = null;
     private static int lastElingoShotFilter = 0;
     private static long lastCameraScreenCheckMs;
-    private static boolean lastCameraScreenActive = false;
+    private static boolean lastCameraScreenActive;
+    private static WeakReference<ViewGroup> checkedPreview = new WeakReference<>(null);
 
     // Retro camera body colors for the inline carousel icons (all 31 iOS/Film presets)
     private static final int[] CAMERA_BODY_COLORS = {
@@ -198,79 +196,78 @@ public final class LocketCameraHud {
         }, 120L);
     }
 
-    /**
-     * Zero-allocation, zero-requestLayout position sync executed synchronously inside OnPreDraw
-     * so HUD buttons glide in exact 1:1 120fps GPU lockstep when swiping the camera up/down.
-     */
+    // Only a PreviewView supplied by the CameraX hook may own the camera controls.
+    // Compose can keep a preview mounted behind a viewer even when isShown() is true.
+    private static ViewGroup cameraPreview(Activity activity) {
+        ViewGroup preview = LocketPreviewWarp.getActivePreviewView();
+        if (preview == null || activity.getWindow() == null
+                || preview.getRootView() != activity.getWindow().getDecorView()) return null;
+        return preview;
+    }
+
+    private static boolean visibleCamera(ViewGroup preview) {
+        if (!preview.isShown() || preview.getWidth() <= 0 || preview.getHeight() <= 0) return false;
+        for (View v = preview; v != null; v = v.getParent() instanceof View
+                ? (View) v.getParent() : null) {
+            if (v.getAlpha() <= 0.01f) return false;
+        }
+        return hasCameraSurface(preview) && preview.getGlobalVisibleRect(TMP_VIS_RECT)
+            && TMP_VIS_RECT.width() >= preview.getWidth() * 0.9f
+            && TMP_VIS_RECT.height() >= preview.getHeight() * 0.9f;
+    }
+
+    private static boolean hasCameraSurface(ViewGroup parent) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child.getTag() == HUD_ROOT_TAG || child.getVisibility() != View.VISIBLE
+                    || child.getAlpha() <= 0.01f) continue;
+            if (child instanceof android.view.TextureView
+                    && ((android.view.TextureView) child).isAvailable()) return true;
+            if (child instanceof android.view.SurfaceView) {
+                android.view.Surface surface = ((android.view.SurfaceView) child).getHolder().getSurface();
+                if (surface != null && surface.isValid()) return true;
+            }
+            if (child instanceof ViewGroup && hasCameraSurface((ViewGroup) child)) return true;
+        }
+        return false;
+    }
+
     private static void syncHudPositionFast(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        View contentView = activity.findViewById(android.R.id.content);
-        if (!(contentView instanceof ViewGroup)) return;
-        ViewGroup content = (ViewGroup) contentView;
-        View rootView = findByTag(content, HUD_ROOT_TAG);
-        if (!(rootView instanceof FrameLayout)) return;
-        FrameLayout hudRoot = (FrameLayout) rootView;
-
-        ViewGroup preview = LocketPreviewWarp.getActivePreviewView();
-        if (preview == null || !preview.isAttachedToWindow() || !preview.isShown()) {
-            if (hudRoot.getVisibility() != View.GONE) hudRoot.setVisibility(View.GONE);
+        ViewGroup preview = cameraPreview(activity);
+        if (preview == null) {
+            restoreBrightness(activity);
             return;
         }
-        int pvW = preview.getWidth();
-        int pvH = preview.getHeight();
-        if (pvW <= 0 || pvH <= 0) {
-            if (hudRoot.getVisibility() != View.GONE) hudRoot.setVisibility(View.GONE);
+        View hud = findByTag(preview, HUD_ROOT_TAG);
+        if (hud == null) {
+            // CameraX can replace all PreviewView children when switching lenses.
+            if (visibleCamera(preview)) scheduleRefresh(activity);
             return;
         }
-
-        if (!preview.getGlobalVisibleRect(TMP_VIS_RECT)
-                || TMP_VIS_RECT.width() < pvW / 3 || TMP_VIS_RECT.height() < pvH / 3) {
-            if (hudRoot.getVisibility() != View.GONE) hudRoot.setVisibility(View.GONE);
-            return;
-        }
-
-        content.getLocationInWindow(TMP_CONTENT_LOC);
-        preview.getLocationInWindow(TMP_PV_LOC);
-        if (!isCameraScreenActiveFast(activity, content, TMP_PV_LOC[1] + pvH)) {
-            if (hudRoot.getVisibility() != View.GONE) hudRoot.setVisibility(View.GONE);
-            return;
-        }
-        int relLeft = TMP_PV_LOC[0] - TMP_CONTENT_LOC[0];
-        int relTop = TMP_PV_LOC[1] - TMP_CONTENT_LOC[1];
-
-        ViewGroup.LayoutParams rawLp = hudRoot.getLayoutParams();
-        if (rawLp instanceof FrameLayout.LayoutParams) {
-            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) rawLp;
-            if (flp.width != pvW || flp.height != pvH || flp.leftMargin != 0 || flp.topMargin != 0) {
-                flp.width = pvW;
-                flp.height = pvH;
-                flp.leftMargin = 0;
-                flp.topMargin = 0;
-                hudRoot.setLayoutParams(flp);
+        View content = activity.findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup)) return;
+        preview.getLocationOnScreen(TMP_PV_LOC);
+        boolean visible = visibleCamera(preview) && isCameraScreenActiveFast(activity,
+                (ViewGroup) content, preview, TMP_PV_LOC[1] + preview.getHeight());
+        if (!visible) {
+            if (hud.getVisibility() != View.GONE) {
+                hud.setBackground(null);
+                hud.setVisibility(View.GONE);
+                collapseCarousel();
+                restoreBrightness(activity);
             }
+            return;
         }
-
-        if (hudRoot.getTranslationX() != relLeft) hudRoot.setTranslationX(relLeft);
-        if (hudRoot.getTranslationY() != relTop) hudRoot.setTranslationY(relTop);
-
-        // Clip smoothly to visible preview bounds while swiping camera off-screen into History
-        int clipL = Math.max(0, TMP_VIS_RECT.left - TMP_PV_LOC[0]);
-        int clipT = Math.max(0, TMP_VIS_RECT.top - TMP_PV_LOC[1]);
-        int clipR = Math.min(pvW, TMP_VIS_RECT.right - TMP_PV_LOC[0]);
-        int clipB = Math.min(pvH, TMP_VIS_RECT.bottom - TMP_PV_LOC[1]);
-        if (clipL > 0 || clipT > 0 || clipR < pvW || clipB < pvH) {
-            TMP_CLIP_RECT.set(clipL, clipT, Math.max(clipL, clipR), Math.max(clipT, clipB));
-            hudRoot.setClipBounds(TMP_CLIP_RECT);
-        } else if (hudRoot.getClipBounds() != null) {
-            hudRoot.setClipBounds(null);
+        if (hud.getVisibility() != View.VISIBLE) {
+            // Populate controls again before showing a reused camera.
+            scheduleRefresh(activity);
+            return;
         }
-
-        if (hudRoot.getVisibility() != View.VISIBLE) {
-            hudRoot.setVisibility(View.VISIBLE);
-        }
-
         if (LocketPhotobooth.isSessionActive()) {
-            LocketPhotobooth.syncOverlayPositionFast(relLeft, relTop, pvW, pvH);
+            content.getLocationOnScreen(TMP_CONTENT_LOC);
+            LocketPhotobooth.syncOverlayPositionFast(TMP_PV_LOC[0] - TMP_CONTENT_LOC[0],
+                    TMP_PV_LOC[1] - TMP_CONTENT_LOC[1], preview.getWidth(), preview.getHeight());
         }
     }
 
@@ -279,67 +276,35 @@ public final class LocketCameraHud {
         activity.runOnUiThread(() -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
             attachObserver(activity);
-            applyBrightnessBoost(activity);
 
             View contentView = activity.findViewById(android.R.id.content);
             if (!(contentView instanceof ViewGroup)) return;
             ViewGroup content = (ViewGroup) contentView;
 
-            FrameLayout hudRoot = ensureHudRoot(activity, content);
-            ViewGroup preview = findPreviewView(activity);
-            if (preview == null || !isPreviewVisiblyOnScreen(preview)) {
-                hudRoot.setVisibility(View.GONE);
-                return;
-            }
-
-            int[] contentLoc = new int[2];
+            ViewGroup preview = cameraPreview(activity);
+            if (preview == null) return;
+            FrameLayout hudRoot = ensureHudRoot(activity, preview);
             int[] pvLoc = new int[2];
-            content.getLocationInWindow(contentLoc);
-            preview.getLocationInWindow(pvLoc);
-            int relLeft = pvLoc[0] - contentLoc[0];
-            int relTop = pvLoc[1] - contentLoc[1];
+            preview.getLocationOnScreen(pvLoc);
             int pvW = preview.getWidth();
             int pvH = preview.getHeight();
-            if (pvW <= 0 || pvH <= 0) {
-                hudRoot.setVisibility(View.GONE);
-                return;
-            }
-
-            if (!hasCameraShutterInCompose(activity, content, pvLoc[1] + pvH)) {
-                lastCameraScreenActive = false;
-                lastCameraScreenCheckMs = android.os.SystemClock.uptimeMillis();
-                hudRoot.setVisibility(View.GONE);
-                return;
-            }
-            lastCameraScreenActive = true;
+            lastCameraScreenActive = visibleCamera(preview)
+                && hasCameraShutterInCompose(activity, content, pvLoc[1] + pvH);
+            checkedPreview = new WeakReference<>(preview);
             lastCameraScreenCheckMs = android.os.SystemClock.uptimeMillis();
-
-            ViewGroup.LayoutParams rawLp = hudRoot.getLayoutParams();
-            if (rawLp instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) rawLp;
-                if (flp.width != pvW || flp.height != pvH
-                        || flp.leftMargin != 0 || flp.topMargin != 0) {
-                    flp.width = pvW;
-                    flp.height = pvH;
-                    flp.leftMargin = 0;
-                    flp.topMargin = 0;
-                    hudRoot.setLayoutParams(flp);
-                }
+            if (!lastCameraScreenActive) {
+                hudRoot.setBackground(null);
+                hudRoot.setVisibility(View.GONE);
+                collapseCarousel();
+                restoreBrightness(activity);
+                return;
             }
-            hudRoot.setTranslationX(relLeft);
-            hudRoot.setTranslationY(relTop);
-            if (hudRoot.getVisibility() != View.VISIBLE) {
-                hudRoot.setVisibility(View.VISIBLE);
-            }
+            applyBrightnessBoost(activity);
             boolean pbActive = LocketPhotobooth.isSessionActive();
-            boolean pbDeveloping = LocketPhotobooth.isDeveloping();
-            if (!pbActive && content.getChildAt(content.getChildCount() - 1) != hudRoot) {
-                hudRoot.bringToFront();
-            }
-
+            if (preview.getChildAt(preview.getChildCount() - 1) != hudRoot) hudRoot.bringToFront();
+            hudRoot.setVisibility(View.VISIBLE);
             measureNativeButtonMetrics(activity, content, preview, pvLoc[0], pvLoc[1], pvW, pvH);
             LocketPreviewWarp.applyLiveEffect(preview);
-            ensureSurfaceTintFallback(hudRoot, preview);
             ensureLiveFrameOverlay(activity, hudRoot, pbActive);
             ensureLiveAnimatedOverlay(activity, hudRoot, pbActive);
             ensureGridOverlay(hudRoot);
@@ -456,11 +421,12 @@ public final class LocketCameraHud {
         }
     }
 
-    private static boolean isCameraScreenActiveFast(Activity activity, ViewGroup content, int previewBottomScreenY) {
+    private static boolean isCameraScreenActiveFast(Activity activity, ViewGroup content, ViewGroup preview, int previewBottomScreenY) {
         long now = android.os.SystemClock.uptimeMillis();
-        if (now - lastCameraScreenCheckMs < 180L) {
+        if (checkedPreview.get() == preview && now - lastCameraScreenCheckMs < 100L) {
             return lastCameraScreenActive;
         }
+        checkedPreview = new WeakReference<>(preview);
         lastCameraScreenCheckMs = now;
         lastCameraScreenActive = hasCameraShutterInCompose(activity, content, previewBottomScreenY);
         return lastCameraScreenActive;
@@ -478,40 +444,47 @@ public final class LocketCameraHud {
     ) {
         try {
             View composeView = findComposeView(content);
-            if (composeView == null) return false;
+            if (composeView == null) return true;
             AccessibilityNodeProvider provider = composeView.getAccessibilityNodeProvider();
-            if (provider == null) return false;
+            if (provider == null) return true;
             AccessibilityNodeInfo root = provider.createAccessibilityNodeInfo(
                 AccessibilityNodeProvider.HOST_VIEW_ID);
-            if (root == null) return false;
+            if (root == null) return true;
 
             int screenW = activity.getResources().getDisplayMetrics().widthPixels;
-            int minShutter = dp(activity, 52);
+            int minShutter = dp(activity, 60);
             int maxShutter = dp(activity, 114);
-            int centerTol = dp(activity, 42);
+            int centerTol = dp(activity, 28);
             int minTopY = previewBottomScreenY - dp(activity, 12);
 
             List<AccessibilityNodeInfo> queue = new ArrayList<>();
             queue.add(root);
             int visited = 0;
             boolean foundShutter = false;
+            boolean replyField = false;
+            int belowButtons = 0;
             while (!queue.isEmpty() && visited < 120) {
                 AccessibilityNodeInfo node = queue.remove(0);
                 visited++;
                 if (node == null) continue;
                 try {
+                    if (node.isVisibleToUser() && node.isEditable()) {
+                        Rect editor = new Rect();
+                        node.getBoundsInScreen(editor);
+                        if (editor.top >= minTopY) replyField = true;
+                    }
                     if (node.isVisibleToUser() && node.isClickable()) {
                         Rect b = new Rect();
                         node.getBoundsInScreen(b);
                         int bw = b.width();
                         int bh = b.height();
+                        if (b.top >= minTopY && bw > 0 && bh > 0) belowButtons++;
                         if (bw >= minShutter && bw <= maxShutter
                                 && bh >= minShutter && bh <= maxShutter
                                 && Math.abs(bw - bh) <= dp(activity, 18)
                                 && b.top >= minTopY
                                 && Math.abs(b.centerX() - screenW / 2) <= centerTol) {
                             foundShutter = true;
-                            break;
                         }
                     }
                     int count = node.getChildCount();
@@ -526,9 +499,11 @@ public final class LocketCameraHud {
             for (AccessibilityNodeInfo rem : queue) {
                 if (rem != null) rem.recycle();
             }
-            return foundShutter;
+            // A reaction strip must not be mistaken for the shutter. On builds
+            // without exposed semantics the preview itself still clips/owns the HUD.
+            return !replyField && belowButtons < 7 && (foundShutter || belowButtons == 0);
         } catch (Throwable ignored) {
-            return false;
+            return true;
         }
     }
 
@@ -558,8 +533,8 @@ public final class LocketCameraHud {
             && vis.height() >= preview.getHeight() / 3;
     }
 
-    private static FrameLayout ensureHudRoot(Activity activity, ViewGroup content) {
-        View existing = findByTag(content, HUD_ROOT_TAG);
+    private static FrameLayout ensureHudRoot(Activity activity, ViewGroup preview) {
+        View existing = findByTag(preview, HUD_ROOT_TAG);
         if (existing instanceof FrameLayout) {
             return (FrameLayout) existing;
         }
@@ -572,7 +547,7 @@ public final class LocketCameraHud {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        content.addView(hudRoot, lp);
+        preview.addView(hudRoot, lp);
         lastTimerState = null;
         lastHudState = null;
         lastFrameOverlayState = null;
@@ -615,57 +590,86 @@ public final class LocketCameraHud {
         }
     }
 
+    private static WeakReference<Window> boosted = new WeakReference<>(null);
+    private static float priorBrightness;
+
+    private static void restoreBrightness(Activity activity) {
+        Window window = boosted.get();
+        if (window == null || activity.getWindow() != window) return;
+        boosted.clear();
+        WindowManager.LayoutParams lp = window.getAttributes();
+        if (lp.screenBrightness == 1f) {
+            lp.screenBrightness = priorBrightness;
+            window.setAttributes(lp);
+        }
+    }
+
     private static void applyBrightnessBoost(Activity activity) {
         if (activity.getWindow() == null) return;
         WindowManager.LayoutParams lp = activity.getWindow().getAttributes();
-        float target = LocketSettings.isBrightnessBoostEnabled() ? 1.0f : -1.0f;
-        if (Math.abs(lp.screenBrightness - target) > 0.01f) {
-            lp.screenBrightness = target;
+        if (!LocketSettings.isBrightnessBoostEnabled()) {
+            restoreBrightness(activity);
+            return;
+        }
+        if (boosted.get() != activity.getWindow()) {
+            priorBrightness = lp.screenBrightness;
+            boosted = new WeakReference<>(activity.getWindow());
+        }
+        if (lp.screenBrightness != 1f) {
+            lp.screenBrightness = 1f;
             activity.getWindow().setAttributes(lp);
         }
     }
 
-    /**
-     * When PreviewView uses SurfaceView (no TextureView child), RenderEffect cannot run
-     * directly on the hardware Surface. Provide a subtle translucent tint preview without
-     * ever blocking or blacking out the SurfaceView; full grading still runs on capture.
-     */
-    private static void ensureSurfaceTintFallback(FrameLayout hudRoot, ViewGroup preview) {
-        View existing = findByTag(hudRoot, TINT_TAG);
-        String activeId = LocketSettings.getActiveFilmStyleId();
-        boolean needTint = LocketSettings.cameraPatchRegistered()
-            && LocketSettings.isFilmFilterEnabled()
-            && !LocketFilmStyle.ORIGINAL_ID.equals(activeId)
-            && lastCameraScreenActive
-            && hudRoot.getVisibility() == View.VISIBLE
-            && !LocketPhotobooth.isDeveloping()
-            && LocketPreviewWarp.findTextureView(preview) == null;
-        if (!needTint) {
-            if (existing != null) existing.setVisibility(View.GONE);
+    // A camera-local background stays behind frames and controls. It cannot be
+    // composited into the stored bitmap or cover a separate photo viewer.
+    static void updatePreviewTint(ViewGroup preview, String id, boolean enabled, boolean rendered) {
+        View hud = findByTag(preview, HUD_ROOT_TAG);
+        if (hud == null) return;
+        boolean show = enabled && !rendered && preview == LocketPreviewWarp.getActivePreviewView()
+            && checkedPreview.get() == preview && lastCameraScreenActive
+            && hud.getVisibility() == View.VISIBLE && visibleCamera(preview)
+            && !LocketPhotobooth.isSessionActive();
+        if (!show) {
+            if (hud.getBackground() != null) hud.setBackground(null);
             return;
         }
-        if (existing == null) {
-            existing = new View(hudRoot.getContext());
-            existing.setTag(TINT_TAG);
-            existing.setClickable(false);
-            existing.setFocusable(false);
-            clipToViewfinderCorners(existing);
-            hudRoot.addView(existing, 0, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        }
-        LocketFilmStyle.Preset preset = LocketFilmStyle.presetFor(activeId);
+        LocketFilmStyle.Preset preset = LocketFilmStyle.presetFor(id);
         int[] rgb = LocketFilmStyle.applyToPixel(preset, 200, 180, 160, 50, 50, 100, 100);
         int alpha = preset.saturation <= 0.01 ? 0x36 : 0x24;
-        float cornerRad = Math.min(preview.getWidth(), preview.getHeight()) * VIEWFINDER_CORNER_RATIO;
-        GradientDrawable tintBg = existing.getBackground() instanceof GradientDrawable
-            ? (GradientDrawable) existing.getBackground()
-            : new GradientDrawable();
-        tintBg.setColor(Color.argb(alpha, rgb[0], rgb[1], rgb[2]));
-        tintBg.setCornerRadius(cornerRad);
-        if (existing.getBackground() != tintBg) {
-            existing.setBackground(tintBg);
-        }
-        existing.setVisibility(View.VISIBLE);
+        hud.setBackgroundColor(Color.argb(alpha, rgb[0], rgb[1], rgb[2]));
+    }
+
+    private static void disableFilters(Activity activity) {
+        LocketSettings.setFilmStyleId(LocketFilmStyle.ORIGINAL_ID);
+        LocketSettings.setBeautyPresetId(LocketBeautyEngine.NONE_ID);
+        savedCarouselScrollX = 0;
+        collapseCarousel();
+        ViewGroup preview = cameraPreview(activity);
+        if (preview != null) LocketPreviewWarp.applyLiveEffect(preview);
+        refreshHud(activity);
+    }
+
+    private static TextView filterOffButton(Activity activity, Dialog dialog) {
+        TextView button = new TextView(activity);
+        button.setText(dialog == null ? "Tắt" : "Tắt filter");
+        button.setContentDescription("Tắt bộ lọc màu và làm đẹp");
+        button.setTextColor(0xFFFFC34A);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setPadding(dp(activity, 10), 0, dp(activity, 10), 0);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(activity, 24));
+        pill.setColor(0x20FFB000);
+        pill.setStroke(dp(activity, 1), 0x44FFB000);
+        button.setBackground(pill);
+        button.setOnClickListener(v -> {
+            if (dialog != null) dialog.dismiss();
+            disableFilters(activity);
+        });
+        return button;
     }
 
     /**
@@ -698,8 +702,7 @@ public final class LocketCameraHud {
             iv.setFocusable(false);
             iv.setScaleType(ImageView.ScaleType.FIT_XY);
             clipToViewfinderCorners(iv);
-            int insertIdx = findByTag(hudRoot, TINT_TAG) != null ? 1 : 0;
-            hudRoot.addView(iv, Math.min(insertIdx, hudRoot.getChildCount()),
+            hudRoot.addView(iv, 0,
                 new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -740,7 +743,6 @@ public final class LocketCameraHud {
             animView.setTag(ANIM_OVERLAY_TAG);
             clipToViewfinderCorners(animView);
             int insertIdx = 0;
-            if (findByTag(hudRoot, TINT_TAG) != null) insertIdx++;
             if (findByTag(hudRoot, FRAME_OVERLAY_TAG) != null) insertIdx++;
             hudRoot.addView(animView, Math.min(insertIdx, hudRoot.getChildCount()),
                 new FrameLayout.LayoutParams(
@@ -827,9 +829,9 @@ public final class LocketCameraHud {
 
     static void showCountdownView(Activity activity, int secondsLeft, Runnable onCancel) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        View contentView = activity.findViewById(android.R.id.content);
-        if (!(contentView instanceof ViewGroup)) return;
-        FrameLayout hudRoot = ensureHudRoot(activity, (ViewGroup) contentView);
+        ViewGroup preview = cameraPreview(activity);
+        if (preview == null) return;
+        FrameLayout hudRoot = ensureHudRoot(activity, preview);
         if (hudRoot.getVisibility() != View.VISIBLE) return;
 
         View existing = findByTag(hudRoot, COUNTDOWN_TAG);
@@ -888,9 +890,9 @@ public final class LocketCameraHud {
 
     static void hideCountdownView(Activity activity) {
         if (activity == null) return;
-        View contentView = activity.findViewById(android.R.id.content);
-        if (!(contentView instanceof ViewGroup)) return;
-        View hudRoot = findByTag((ViewGroup) contentView, HUD_ROOT_TAG);
+        ViewGroup preview = cameraPreview(activity);
+        if (preview == null) return;
+        View hudRoot = findByTag(preview, HUD_ROOT_TAG);
         if (!(hudRoot instanceof ViewGroup)) return;
         View existing = findByTag((ViewGroup) hudRoot, COUNTDOWN_TAG);
         if (existing != null) {
@@ -914,7 +916,7 @@ public final class LocketCameraHud {
             return;
         }
 
-        String activeStyle = LocketSettings.getFilmStyleId();
+        String activeStyle = LocketFilmStyle.presetFor(LocketSettings.getFilmStyleId()).id;
         String activeFrame = LocketSettings.getCameraFrameId();
         String activeAnim = LocketSettings.getAnimatedFrameId();
         String activeBeauty = LocketSettings.getBeautyPresetId();
@@ -944,7 +946,7 @@ public final class LocketCameraHud {
 
         if (!carouselExpanded) {
             boolean filterActive = cameraEnabled
-                && (!LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getActiveFilmStyleId())
+                && (!LocketFilmStyle.ORIGINAL_ID.equals(activeStyle)
                     || LocketBeautyEngine.isActive(activeBeauty));
             boolean anyActive = filterActive || frameActive || pbCount > 0;
 
@@ -1073,12 +1075,10 @@ public final class LocketCameraHud {
             cell.setOnClickListener(v -> {
                 savedCarouselScrollX = scroll.getScrollX();
                 LocketSettings.setFilmStyleId(preset.id);
-                LocketSettings.setFilmFilterEnabled(!LocketFilmStyle.ORIGINAL_ID.equals(preset.id));
                 updateCarouselSelectionInPlace(activity, bar, preset.id);
-                ViewGroup preview = findPreviewView(activity);
+                ViewGroup preview = cameraPreview(activity);
                 if (preview != null) {
                     LocketPreviewWarp.applyLiveEffect(preview);
-                    ensureSurfaceTintFallback((FrameLayout) container, preview);
                 }
             });
             items.addView(cell);
@@ -1098,6 +1098,12 @@ public final class LocketCameraHud {
         sLp.leftMargin = dp(activity, 8);
         sLp.rightMargin = dp(activity, 8);
         bar.addView(scroll, sLp);
+        if (cameraEnabled) {
+            LinearLayout.LayoutParams off = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, circleSize);
+            off.rightMargin = dp(activity, 6);
+            bar.addView(filterOffButton(activity, null), off);
+        }
 
         // Right circular Filter Drawer button (stacked-cameras icon)
         FrameLayout sheetBtn = new FrameLayout(activity);
@@ -1189,47 +1195,10 @@ public final class LocketCameraHud {
         hLp.bottomMargin = dp(activity, 8);
         root.addView(handle, hLp);
 
-        // Minimal top header: quick filter on/off toggle + Aqua Settings shortcut
+        // Minimal top-right Aqua Settings shortcut (keeps top super clean like iOS reference)
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-
-        if (LocketSettings.cameraPatchRegistered()) {
-            boolean filterOn = LocketSettings.isFilmFilterEnabled()
-                && !LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getFilmStyleId());
-            TextView filterToggleBtn = new TextView(activity);
-            filterToggleBtn.setText(filterOn ? "🚫 Tắt filter" : "✨ Bật filter");
-            filterToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            filterToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
-            filterToggleBtn.setTextColor(filterOn ? 0xFFFF8A80 : 0xCCFFFFFF);
-            filterToggleBtn.setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4));
-            GradientDrawable fBg = new GradientDrawable();
-            fBg.setColor(filterOn ? 0x26FF5252 : 0x1FFFFFFF);
-            fBg.setCornerRadius(dp(activity, 999));
-            fBg.setStroke(1, filterOn ? 0x55FF5252 : 0x33FFFFFF);
-            filterToggleBtn.setBackground(fBg);
-            filterToggleBtn.setOnClickListener(v -> {
-                boolean next = !LocketSettings.isFilmFilterEnabled();
-                if (next && LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getFilmStyleId())) {
-                    // Turn filter off cleanly if user only has Original selected
-                    LocketSettings.setFilmFilterEnabled(false);
-                } else {
-                    LocketSettings.setFilmFilterEnabled(next);
-                }
-                ViewGroup preview = findPreviewView(activity);
-                if (preview != null) {
-                    LocketPreviewWarp.applyLiveEffect(preview);
-                }
-                lastHudState = null;
-                refreshHud(activity);
-                dialog.dismiss();
-            });
-            LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            fLp.rightMargin = dp(activity, 8);
-            header.addView(filterToggleBtn, fLp);
-        }
-
         TextView aquaBtn = new TextView(activity);
         aquaBtn.setText("⚙ Aqua");
         aquaBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
@@ -1245,6 +1214,11 @@ public final class LocketCameraHud {
             dialog.dismiss();
             LocketSettingsPage.show(activity);
         });
+        if (LocketSettings.cameraPatchRegistered()) {
+            header.addView(filterOffButton(activity, dialog), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 40)));
+            header.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
         header.addView(aquaBtn);
         root.addView(header);
 
@@ -1255,7 +1229,7 @@ public final class LocketCameraHud {
         content.setPadding(0, dp(activity, 2), 0, dp(activity, 10));
 
         if (LocketSettings.cameraPatchRegistered()) {
-            String activeStyle = LocketSettings.getFilmStyleId();
+            String activeStyle = LocketFilmStyle.presetFor(LocketSettings.getFilmStyleId()).id;
             LocketFilmStyle.Preset[] allPresets = LocketFilmStyle.presets();
 
             String[][] groups = {
@@ -2050,7 +2024,6 @@ public final class LocketCameraHud {
 
             cell.setOnClickListener(v -> {
                 LocketSettings.setFilmStyleId(preset.id);
-                LocketSettings.setFilmFilterEnabled(!LocketFilmStyle.ORIGINAL_ID.equals(preset.id));
                 dialog.dismiss();
                 refreshHud(activity);
             });

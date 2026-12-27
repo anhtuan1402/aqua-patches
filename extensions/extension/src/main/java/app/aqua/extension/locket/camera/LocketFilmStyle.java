@@ -352,9 +352,7 @@ public final class LocketFilmStyle {
             }
         }
         int next = (idx + 1) % PRESETS.length;
-        String nextId = PRESETS[next].id;
-        LocketSettings.setFilmStyleId(nextId);
-        LocketSettings.setFilmFilterEnabled(!ORIGINAL_ID.equals(nextId));
+        LocketSettings.setFilmStyleId(PRESETS[next].id);
     }
 
     public static Bitmap applyFilterOnly(Bitmap bitmap) {
@@ -362,7 +360,7 @@ public final class LocketFilmStyle {
             return bitmap;
         }
         Bitmap beautified = LocketBeautyEngine.applyCurrent(bitmap);
-        Bitmap graded = apply(beautified, LocketSettings.getActiveFilmStyleId());
+        Bitmap graded = apply(beautified, LocketSettings.getFilmStyleId());
         if (beautified != bitmap && beautified != graded && !beautified.isRecycled()) {
             beautified.recycle();
         }

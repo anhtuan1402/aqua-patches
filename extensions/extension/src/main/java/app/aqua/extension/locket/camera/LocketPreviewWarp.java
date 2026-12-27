@@ -25,7 +25,7 @@ import app.aqua.extension.locket.shared.LocketMenuEntry;
 @SuppressWarnings("unused")
 public final class LocketPreviewWarp {
 
-    private static final Object LAYOUT_LISTENER_TAG = new Object();
+    private static final int LAYOUT_LISTENER_TAG = 0x51A07E03;
     private static final int RETRY_TAG_KEY = 0x51A07E02;
     private static volatile WeakReference<ViewGroup> lastPreviewView = new WeakReference<>(null);
 
@@ -99,7 +99,7 @@ public final class LocketPreviewWarp {
         return Build.VERSION.SDK_INT >= 33
             && pv != null
             && findTextureView(pv) != null
-            && !LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getActiveFilmStyleId());
+            && !LocketFilmStyle.ORIGINAL_ID.equals(LocketFilmStyle.presetFor(LocketSettings.getFilmStyleId()).id);
     }
 
     /**
@@ -123,8 +123,8 @@ public final class LocketPreviewWarp {
     }
 
     private static void ensureLayoutListener(ViewGroup pv) {
-        if (pv.getTag(LAYOUT_LISTENER_TAG.hashCode()) != null) return;
-        pv.setTag(LAYOUT_LISTENER_TAG.hashCode(), Boolean.TRUE);
+        if (pv.getTag(LAYOUT_LISTENER_TAG) != null) return;
+        pv.setTag(LAYOUT_LISTENER_TAG, Boolean.TRUE);
         pv.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right - left <= 0 || bottom - top <= 0) return;
             applyLiveEffect(pv);
@@ -145,10 +145,14 @@ public final class LocketPreviewWarp {
 
     public static void applyLiveEffect(ViewGroup previewView) {
         if (previewView == null || !previewView.isAttachedToWindow()) return;
-        String activeId = LocketSettings.getActiveFilmStyleId();
-        boolean bypass = !LocketSettings.cameraPatchRegistered()
-            || LocketFilmStyle.ORIGINAL_ID.equals(activeId);
+        String activeId = LocketFilmStyle.presetFor(LocketSettings.getFilmStyleId()).id;
+        boolean enabled = LocketSettings.cameraPatchRegistered()
+            && !LocketFilmStyle.ORIGINAL_ID.equals(activeId);
+        boolean rendered = applyShader(previewView, activeId, !enabled);
+        LocketCameraHud.updatePreviewTint(previewView, activeId, enabled, rendered);
+    }
 
+    private static boolean applyShader(ViewGroup previewView, String activeId, boolean bypass) {
         if (Build.VERSION.SDK_INT >= 31) {
             // Never set RenderEffect on PreviewView itself: if it hosts a SurfaceView,
             // an opaque shader covers the SurfaceView punch-hole in solid black.
@@ -157,19 +161,20 @@ public final class LocketPreviewWarp {
 
         TextureView tv = findTextureView(previewView);
         if (tv == null) {
-            return;
+            return false;
         }
 
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 if (bypass) {
+                    tv.setTag(RETRY_TAG_KEY, null);
                     tv.setRenderEffect(null);
-                    return;
+                    return false;
                 }
                 if (!tv.isAvailable() || tv.getWidth() <= 0 || tv.getHeight() <= 0) {
                     tv.setRenderEffect(null);
                     scheduleEffectRetry(previewView, tv);
-                    return;
+                    return false;
                 }
                 tv.setTag(RETRY_TAG_KEY, null);
                 LocketFilmStyle.Preset preset = LocketFilmStyle.presetFor(activeId);
@@ -188,10 +193,12 @@ public final class LocketPreviewWarp {
                 shader.setFloatUniform("uHalation", (float) preset.halation);
                 shader.setFloatUniform("uBloom", (float) preset.bloom);
                 tv.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "inputShader"));
+                return true;
             } catch (Throwable t) {
                 tv.setRenderEffect(null);
             }
         }
+        return false;
     }
 
     private static void scheduleEffectRetry(ViewGroup previewView, TextureView tv) {
@@ -200,7 +207,7 @@ public final class LocketPreviewWarp {
         if (attempt >= 6) return;
         tv.setTag(RETRY_TAG_KEY, attempt + 1);
         tv.postDelayed(() -> {
-            if (previewView.isAttachedToWindow()) {
+            if (previewView == getActivePreviewView() && tv.getTag(RETRY_TAG_KEY) != null) {
                 applyLiveEffect(previewView);
             }
         }, 120L);

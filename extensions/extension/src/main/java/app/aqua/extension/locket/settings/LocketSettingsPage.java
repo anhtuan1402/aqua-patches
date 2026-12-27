@@ -29,7 +29,6 @@ import java.util.List;
 
 import app.aqua.extension.glass.MaterialSwitch;
 import app.aqua.extension.locket.camera.LocketCameraHud;
-import app.aqua.extension.locket.camera.LocketPreviewWarp;
 import app.aqua.extension.locket.shared.LocketMenuEntry;
 
 /**
@@ -178,17 +177,6 @@ public final class LocketSettingsPage {
                     "Hiện nút đếm ngược 3s/5s/10s trên viewfinder",
                     LocketSettings.KEY_CAMERA_TIMER, true, entries,
                     v -> LocketCameraHud.refreshHud(activity));
-                addDivider(card, activity);
-                addToggle(card, activity, "Bật bộ lọc màu (Filter)",
-                    "Tắt để chụp ảnh gốc và ẩn lớp màu mờ giả lập trên viewfinder",
-                    LocketSettings.KEY_FILM_FILTER_ENABLED, true, entries,
-                    v -> {
-                        ViewGroup preview = LocketPreviewWarp.getActivePreviewView();
-                        if (preview != null) {
-                            LocketPreviewWarp.applyLiveEffect(preview);
-                        }
-                        LocketCameraHud.refreshHud(activity);
-                    });
                 addDivider(card, activity);
                 addToggle(card, activity, "Lưới căn khung 3×3 (Grid)",
                     "Vẽ đường lưới 1/3 trên màn hình chụp",
