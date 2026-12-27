@@ -99,7 +99,7 @@ public final class LocketPreviewWarp {
         return Build.VERSION.SDK_INT >= 33
             && pv != null
             && findTextureView(pv) != null
-            && !LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getFilmStyleId());
+            && !LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getActiveFilmStyleId());
     }
 
     /**
@@ -145,7 +145,7 @@ public final class LocketPreviewWarp {
 
     public static void applyLiveEffect(ViewGroup previewView) {
         if (previewView == null || !previewView.isAttachedToWindow()) return;
-        String activeId = LocketSettings.getFilmStyleId();
+        String activeId = LocketSettings.getActiveFilmStyleId();
         boolean bypass = !LocketSettings.cameraPatchRegistered()
             || LocketFilmStyle.ORIGINAL_ID.equals(activeId);
 

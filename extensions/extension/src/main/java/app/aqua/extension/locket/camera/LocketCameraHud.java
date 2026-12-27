@@ -102,7 +102,7 @@ public final class LocketCameraHud {
     private static String lastElingoCategory = null;
     private static int lastElingoShotFilter = 0;
     private static long lastCameraScreenCheckMs;
-    private static boolean lastCameraScreenActive = true;
+    private static boolean lastCameraScreenActive = false;
 
     // Retro camera body colors for the inline carousel icons (all 31 iOS/Film presets)
     private static final int[] CAMERA_BODY_COLORS = {
@@ -224,7 +224,7 @@ public final class LocketCameraHud {
         }
 
         if (!preview.getGlobalVisibleRect(TMP_VIS_RECT)
-                || TMP_VIS_RECT.width() <= 8 || TMP_VIS_RECT.height() <= 8) {
+                || TMP_VIS_RECT.width() < pvW / 3 || TMP_VIS_RECT.height() < pvH / 3) {
             if (hudRoot.getVisibility() != View.GONE) hudRoot.setVisibility(View.GONE);
             return;
         }
@@ -478,12 +478,12 @@ public final class LocketCameraHud {
     ) {
         try {
             View composeView = findComposeView(content);
-            if (composeView == null) return true;
+            if (composeView == null) return false;
             AccessibilityNodeProvider provider = composeView.getAccessibilityNodeProvider();
-            if (provider == null) return true;
+            if (provider == null) return false;
             AccessibilityNodeInfo root = provider.createAccessibilityNodeInfo(
                 AccessibilityNodeProvider.HOST_VIEW_ID);
-            if (root == null) return true;
+            if (root == null) return false;
 
             int screenW = activity.getResources().getDisplayMetrics().widthPixels;
             int minShutter = dp(activity, 52);
@@ -528,7 +528,7 @@ public final class LocketCameraHud {
             }
             return foundShutter;
         } catch (Throwable ignored) {
-            return true;
+            return false;
         }
     }
 
@@ -632,9 +632,13 @@ public final class LocketCameraHud {
      */
     private static void ensureSurfaceTintFallback(FrameLayout hudRoot, ViewGroup preview) {
         View existing = findByTag(hudRoot, TINT_TAG);
-        String activeId = LocketSettings.getFilmStyleId();
+        String activeId = LocketSettings.getActiveFilmStyleId();
         boolean needTint = LocketSettings.cameraPatchRegistered()
+            && LocketSettings.isFilmFilterEnabled()
             && !LocketFilmStyle.ORIGINAL_ID.equals(activeId)
+            && lastCameraScreenActive
+            && hudRoot.getVisibility() == View.VISIBLE
+            && !LocketPhotobooth.isDeveloping()
             && LocketPreviewWarp.findTextureView(preview) == null;
         if (!needTint) {
             if (existing != null) existing.setVisibility(View.GONE);
@@ -940,7 +944,7 @@ public final class LocketCameraHud {
 
         if (!carouselExpanded) {
             boolean filterActive = cameraEnabled
-                && (!LocketFilmStyle.ORIGINAL_ID.equals(activeStyle)
+                && (!LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getActiveFilmStyleId())
                     || LocketBeautyEngine.isActive(activeBeauty));
             boolean anyActive = filterActive || frameActive || pbCount > 0;
 
@@ -1069,6 +1073,7 @@ public final class LocketCameraHud {
             cell.setOnClickListener(v -> {
                 savedCarouselScrollX = scroll.getScrollX();
                 LocketSettings.setFilmStyleId(preset.id);
+                LocketSettings.setFilmFilterEnabled(!LocketFilmStyle.ORIGINAL_ID.equals(preset.id));
                 updateCarouselSelectionInPlace(activity, bar, preset.id);
                 ViewGroup preview = findPreviewView(activity);
                 if (preview != null) {
@@ -1184,10 +1189,47 @@ public final class LocketCameraHud {
         hLp.bottomMargin = dp(activity, 8);
         root.addView(handle, hLp);
 
-        // Minimal top-right Aqua Settings shortcut (keeps top super clean like iOS reference)
+        // Minimal top header: quick filter on/off toggle + Aqua Settings shortcut
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+
+        if (LocketSettings.cameraPatchRegistered()) {
+            boolean filterOn = LocketSettings.isFilmFilterEnabled()
+                && !LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getFilmStyleId());
+            TextView filterToggleBtn = new TextView(activity);
+            filterToggleBtn.setText(filterOn ? "🚫 Tắt filter" : "✨ Bật filter");
+            filterToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            filterToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            filterToggleBtn.setTextColor(filterOn ? 0xFFFF8A80 : 0xCCFFFFFF);
+            filterToggleBtn.setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4));
+            GradientDrawable fBg = new GradientDrawable();
+            fBg.setColor(filterOn ? 0x26FF5252 : 0x1FFFFFFF);
+            fBg.setCornerRadius(dp(activity, 999));
+            fBg.setStroke(1, filterOn ? 0x55FF5252 : 0x33FFFFFF);
+            filterToggleBtn.setBackground(fBg);
+            filterToggleBtn.setOnClickListener(v -> {
+                boolean next = !LocketSettings.isFilmFilterEnabled();
+                if (next && LocketFilmStyle.ORIGINAL_ID.equals(LocketSettings.getFilmStyleId())) {
+                    // Turn filter off cleanly if user only has Original selected
+                    LocketSettings.setFilmFilterEnabled(false);
+                } else {
+                    LocketSettings.setFilmFilterEnabled(next);
+                }
+                ViewGroup preview = findPreviewView(activity);
+                if (preview != null) {
+                    LocketPreviewWarp.applyLiveEffect(preview);
+                }
+                lastHudState = null;
+                refreshHud(activity);
+                dialog.dismiss();
+            });
+            LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            fLp.rightMargin = dp(activity, 8);
+            header.addView(filterToggleBtn, fLp);
+        }
+
         TextView aquaBtn = new TextView(activity);
         aquaBtn.setText("⚙ Aqua");
         aquaBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
@@ -2008,6 +2050,7 @@ public final class LocketCameraHud {
 
             cell.setOnClickListener(v -> {
                 LocketSettings.setFilmStyleId(preset.id);
+                LocketSettings.setFilmFilterEnabled(!LocketFilmStyle.ORIGINAL_ID.equals(preset.id));
                 dialog.dismiss();
                 refreshHud(activity);
             });

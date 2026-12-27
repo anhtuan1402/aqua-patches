@@ -40,6 +40,7 @@ public final class LocketSettings {
     public static final String KEY_CAMERA_TIMER = "camera_timer";
     public static final String KEY_CAMERA_TIMER_SEC = "camera_timer_sec"; // 3, 5, 10
     public static final String KEY_FILM_STYLE_ID = "film_style_id";
+    public static final String KEY_FILM_FILTER_ENABLED = "film_filter_enabled";
     public static final String KEY_CAMERA_FRAME_ID = "camera_frame_id";
     public static final String KEY_ANIMATED_FRAME_ID = "animated_frame_id";
     public static final String KEY_FRAME_SIGNATURE = "frame_signature";
@@ -222,9 +223,22 @@ public final class LocketSettings {
         return getInt(KEY_CAMERA_TIMER_SEC, 0);
     }
 
+    public static boolean isFilmFilterEnabled() {
+        return cameraPatchRegistered() && getBool(KEY_FILM_FILTER_ENABLED, true);
+    }
+
+    public static void setFilmFilterEnabled(boolean enabled) {
+        setBool(KEY_FILM_FILTER_ENABLED, enabled);
+    }
+
     public static String getFilmStyleId() {
         if (!cameraPatchRegistered()) return "none";
         return getString(KEY_FILM_STYLE_ID, "none");
+    }
+
+    public static String getActiveFilmStyleId() {
+        if (!isFilmFilterEnabled()) return "none";
+        return getFilmStyleId();
     }
 
     public static void setFilmStyleId(String id) {
