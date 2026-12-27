@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-27T12:59:20",
-  "bundle_version": "1.25.8",
+  "updated_at": "2026-12-27T13:42:56",
+  "bundle_version": "1.25.9",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
@@ -19,8 +19,8 @@
     },
     "locket": {
       "package": "com.locket.Locket",
-      "version": "1.25.8",
-      "notes": "* fix(locket): mount expanded filter carousel above Compose buttons at bottom row and bump v1.25.8 (b763eae)"
+      "version": "1.25.9",
+      "notes": "* fix(locket): grade CaptureState preview bitmap, support TextureView AGSL live filter and bump v1.25.9 (1b2e4f1)"
     },
     "blockblast": {
       "package": "com.block.juggle",

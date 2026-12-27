@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-27T12:59:20",
-  "description": "## v1.25.8\n\n* fix(locket): mount expanded filter carousel above Compose buttons at bottom row and bump v1.25.8 (b763eae)",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.25.8/patches-1.25.8.mpp",
+  "created_at": "2026-12-27T13:42:56",
+  "description": "## v1.25.9\n\n* fix(locket): grade CaptureState preview bitmap, support TextureView AGSL live filter and bump v1.25.9 (1b2e4f1)",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.25.9/patches-1.25.9.mpp",
   "signature_download_url": "",
-  "version": "1.25.8"
+  "version": "1.25.9"
 }
