@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-27T12:00:56",
-  "description": "## v1.25.5\n\n* feat(locket): refine simulated overlay visibility, add filter toggle and bump v1.25.5 (8da4789)\n* fix(gboard): retain only the latest verified automatic backup (ded7d36)\n* fix(gboard): replace the toolbar with sticker controls over the live keyboard backdrop (e0aa740)",
-  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.25.5/patches-1.25.5.mpp",
+  "created_at": "2026-12-27T12:14:58",
+  "description": "## v1.25.6\n\n* fix(locket): apply fix/locket-camera-only-filters onto main and bump v1.25.6 (397308e)",
+  "download_url": "https://github.com/anhtuan1402/aqua-patches/releases/download/v1.25.6/patches-1.25.6.mpp",
   "signature_download_url": "",
-  "version": "1.25.5"
+  "version": "1.25.6"
 }

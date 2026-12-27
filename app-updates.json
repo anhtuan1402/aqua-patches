@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-27T12:00:56",
-  "bundle_version": "1.25.5",
+  "updated_at": "2026-12-27T12:14:58",
+  "bundle_version": "1.25.6",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
@@ -19,8 +19,8 @@
     },
     "locket": {
       "package": "com.locket.Locket",
-      "version": "1.25.5",
-      "notes": "* feat(locket): refine simulated overlay visibility, add filter toggle and bump v1.25.5 (8da4789)"
+      "version": "1.25.6",
+      "notes": "* fix(locket): apply fix/locket-camera-only-filters onto main and bump v1.25.6 (397308e)"
     },
     "blockblast": {
       "package": "com.block.juggle",
