@@ -776,13 +776,16 @@ public final class AquaSettingsPage {
             }
 
             if ((features & FEATURE_APP_ICON) != 0) {
-                String iconLabel = (vietnamese ? "Đổi biểu tượng Zalo: " : "Zalo app icon: ")
-                    + ZaloAppIconSwitcher.getActiveLabel(context, vietnamese);
+                String iconPrefix = vietnamese ? "Đổi biểu tượng Zalo: " : "Zalo app icon: ";
                 ZaloUi.navigationRow(
-                    list, context, iconLabel, "magic_stick", darkMode, nativeTitle,
+                    list, context, iconPrefix + ZaloAppIconSwitcher.getActiveLabel(context, vietnamese),
+                    "magic_stick", darkMode, nativeTitle,
                     view -> {
                         Activity act = ZaloEnv.activityOf(view.getContext());
-                        if (act != null) ZaloAppIconSwitcher.showPickerDialog(act, darkMode, vietnamese, null);
+                        if (act == null) return;
+                        ZaloAppIconSwitcher.showPickerDialog(act, darkMode, vietnamese, () ->
+                            ZaloUi.setRowTitle(view, iconPrefix + ZaloAppIconSwitcher.getActiveLabel(context, vietnamese))
+                        );
                     }
                 );
                 ZaloUi.toggleRow(
