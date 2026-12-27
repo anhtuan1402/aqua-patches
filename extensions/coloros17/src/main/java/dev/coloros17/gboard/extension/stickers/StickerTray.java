@@ -149,6 +149,7 @@ final class StickerTray extends LinearLayout {
         confirm(null);
         StickerStore.IO.execute(() -> {
             boolean deleted = file.delete();
+            if (deleted) dev.coloros17.gboard.extension.settings.AutoBackup.changed(getContext(), 2);
             CACHE.remove(file.getPath());
             StickerStore.MAIN.post(() -> {
                 if (!isAttachedToWindow()) return;

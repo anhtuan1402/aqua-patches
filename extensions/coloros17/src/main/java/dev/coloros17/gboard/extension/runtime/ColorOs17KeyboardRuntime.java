@@ -267,6 +267,11 @@ public final class ColorOs17KeyboardRuntime {
         }
     }
 
+    public static void onEditorFinishing() {
+        SessionState state = activeSessionRef == null ? null : activeSessionRef.get();
+        if (state != null && state.wasApplied) state.structureDirty = true;
+    }
+
     public static void onInputViewDetached(View inputView) {
         try {
             if (inputView == null) return;
@@ -369,7 +374,9 @@ public final class ColorOs17KeyboardRuntime {
             detachPreDraw(state);
             ViewTreeObserver.OnPreDrawListener preDraw = () -> {
                 try {
-                    if (!state.hiding) {
+                    // During the hide animation Gboard can rebind keys to stock
+                    // drawables. Still style those last layouts until grace expires.
+                    if (!state.hiding || (state.wasApplied && state.structureDirty)) {
                         applyIfReady(inputView, state);
                     }
                 } catch (Throwable ignored) {
@@ -2392,6 +2399,7 @@ public final class ColorOs17KeyboardRuntime {
 
     private static void scheduleHideGrace(View inputView, SessionState state) {
         state.hiding = true;
+        state.structureDirty = true;
         cancelPendingCleanup(state);
         float scale = 1f;
         try {

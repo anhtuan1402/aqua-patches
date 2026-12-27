@@ -16,11 +16,7 @@ import dev.coloros17.gboard.extension.settings.ClipArchive.Item;
 
 final class ClipboardBackup {
     private static final int SAVE = 4101, RESTORE = 4102;
-    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
-
-    private static boolean vi(Context c) {
-        return "vi".equals(c.getResources().getConfiguration().getLocales().get(0).getLanguage());
-    }
+    static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
 
     static void pick(Activity a, boolean save) {
         Intent intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
@@ -29,7 +25,7 @@ final class ClipboardBackup {
         try {
             a.startActivityForResult(intent, save ? SAVE : RESTORE);
         } catch (ActivityNotFoundException e) {
-            toast(a, vi(a) ? "Không có trình chọn tệp" : "No document picker");
+            toast(a, "Không có trình chọn tệp");
         }
     }
 
@@ -37,26 +33,24 @@ final class ClipboardBackup {
         if ((request != SAVE && request != RESTORE) || result != Activity.RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null || !"content".equals(uri.getScheme())) return;
-        boolean save = request == SAVE, vn = vi(a);
+        boolean save = request == SAVE;
         LinearLayout form = new LinearLayout(a);
         form.setOrientation(LinearLayout.VERTICAL);
         int inset = Math.round(20 * a.getResources().getDisplayMetrics().density);
         form.setPadding(inset, 0, inset, 0);
-        EditText first = password(a, form, vn ? "Mật khẩu (ít nhất 8 ký tự)" : "Password (8+ characters)");
-        EditText repeat = save ? password(a, form, vn ? "Nhập lại mật khẩu" : "Repeat password") : null;
-        String title = save ? (vn ? "Sao lưu" : "Back up") : (vn ? "Khôi phục" : "Restore");
+        EditText first = password(a, form, "Mật khẩu (ít nhất 8 ký tự)");
+        EditText repeat = save ? password(a, form, "Nhập lại mật khẩu") : null;
+        String title = save ? ("Sao lưu") : ("Khôi phục");
         String info = save
-                ? (vn ? "Gồm văn bản đã ghim và lịch sử, kể cả mục bị ẩn. Bỏ qua ảnh và mục được đánh dấu nhạy cảm. Hãy giữ mật khẩu."
-                      : "Includes pinned and hidden text. Skips images and marked sensitive clips. Keep your password.")
-                : (vn ? "Thêm văn bản chưa có, giữ ngày gốc và trạng thái ghim. Mục cũ có thể hết hạn. Chọn ∞ trước nếu muốn giữ."
-                      : "Merge missing text with original dates and pins. Older entries can expire. Choose ∞ first to keep them.");
+                ? ("Gồm văn bản đã ghim và lịch sử, kể cả mục bị ẩn. Bỏ qua ảnh và mục được đánh dấu nhạy cảm. Hãy giữ mật khẩu.")
+                : ("Thêm nhãn dán và văn bản chưa có, giữ ngày gốc và trạng thái ghim. Mục cũ có thể hết hạn. Chọn ∞ trước nếu muốn giữ.");
         AlertDialog dialog = new AlertDialog.Builder(a).setTitle(title).setMessage(info).setView(form)
                 .setNegativeButton(android.R.string.cancel, null).setPositiveButton(title, null).create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (first.length() < 8 || (save && !android.text.TextUtils.equals(first.getText(), repeat.getText()))) {
-                first.setError(vn ? "Kiểm tra lại mật khẩu" : "Check password");
+                first.setError("Kiểm tra lại mật khẩu");
                 return;
             }
             char[] secret = new char[first.length()];
@@ -65,14 +59,14 @@ final class ClipboardBackup {
             if (save) repeat.setText("");
             dialog.dismiss();
             Context app = a.getApplicationContext();
-            toast(app, vn ? "Đang xử lý…" : "Working…");
+            toast(app, "Đang xử lý…");
             WORKER.execute(() -> {
                 try {
                     int count = save ? exportText(app, uri, secret) : restoreText(app, uri, secret);
-                    toast(app, title + " · " + count + (vn ? " mục" : " clips"));
+                    toast(app, title + " · " + count + (" mục"));
                 } catch (Exception failed) {
-                    toast(app, save ? (vn ? "Không thể sao lưu. Kiểm tra tệp và dung lượng." : "Backup failed. Check storage.")
-                            : (vn ? "Không thể khôi phục. Kiểm tra tệp và mật khẩu." : "Restore failed. Check file and password."));
+                    toast(app, save ? ("Không thể sao lưu. Kiểm tra tệp và dung lượng.")
+                            : ("Không thể khôi phục. Kiểm tra tệp và mật khẩu."));
                 } finally {
                     Arrays.fill(secret, '\0');
                 }
@@ -80,7 +74,7 @@ final class ClipboardBackup {
         });
     }
 
-    private static EditText password(Activity a, LinearLayout form, String hint) {
+    static EditText password(Activity a, LinearLayout form, String hint) {
         EditText input = new EditText(a);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         input.setHint(hint);
@@ -89,7 +83,7 @@ final class ClipboardBackup {
         return input;
     }
 
-    private static void toast(Context c, String message) {
+    static void toast(Context c, String message) {
         new android.os.Handler(c.getMainLooper()).post(() -> Toast.makeText(c, message, Toast.LENGTH_LONG).show());
     }
 
@@ -98,6 +92,15 @@ final class ClipboardBackup {
     }
 
     private static int exportText(Context c, Uri file, char[] password) throws Exception {
+        List<Item> items = collect(c);
+        if (items.isEmpty()) return 0;
+        try (OutputStream out = c.getContentResolver().openOutputStream(file, "wt")) {
+            ClipArchive.write(out, items, password);
+        }
+        return items.size();
+    }
+
+    static List<Item> collect(Context c) throws Exception {
         List<Item> items = new ArrayList<>();
         int chars = 0;
         try (Cursor rows = c.getContentResolver().query(clips(c),
@@ -111,18 +114,23 @@ final class ClipboardBackup {
                 items.add(new Item(text, rows.getInt(1) == 1, rows.getLong(2)));
             }
         }
-        if (items.isEmpty()) return 0;
-        try (OutputStream out = c.getContentResolver().openOutputStream(file, "wt")) {
-            ClipArchive.write(out, items, password);
-        }
-        return items.size();
+        return items;
     }
 
     private static int restoreText(Context c, Uri file, char[] password) throws Exception {
         List<Item> items;
-        try (InputStream in = c.getContentResolver().openInputStream(file)) {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(c.getContentResolver().openInputStream(file)))) {
+            in.mark(4);
+            int magic = in.readInt();
+            in.reset();
+            if (magic == AutoArchive.MAGIC) return AutoArchive.restore(c, in, password);
             items = ClipArchive.read(in, password);
         }
+        return merge(c, items);
+    }
+
+    static int merge(Context c, List<Item> items) throws Exception {
+        if (items.isEmpty()) return 0;
         // Let Gboard initialize its database first. Never create or migrate a database here.
         try (Cursor init = c.getContentResolver().query(clips(c), new String[]{"_id"}, "0", null, null)) {
             if (init == null) throw new IOException();
@@ -157,6 +165,7 @@ final class ClipboardBackup {
             }
         }
         if (added > 0) c.getContentResolver().notifyChange(clips(c), null);
+        if (added > 0) AutoBackup.changed(c, 1);
         return added;
     }
 }

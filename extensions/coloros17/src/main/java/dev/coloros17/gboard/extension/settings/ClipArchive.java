@@ -28,23 +28,45 @@ final class ClipArchive {
     }
 
     private static Cipher cipher(int mode, char[] password, byte[] salt, byte[] nonce) throws Exception {
+        byte[] key = derive(password, salt);
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, nonce));
+            return cipher;
+        } finally {
+            Arrays.fill(key, (byte) 0);
+        }
+    }
+
+    static byte[] derive(char[] password, byte[] salt) throws Exception {
         PBEKeySpec spec = new PBEKeySpec(password, salt, 600000, 256);
         try {
-            byte[] key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
-            try {
-                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                cipher.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, nonce));
-                return cipher;
-            } finally {
-                Arrays.fill(key, (byte) 0);
-            }
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
         } finally {
             spec.clearPassword();
         }
     }
 
     static void write(OutputStream stream, List<Item> items, char[] password) throws Exception {
-        if (items.size() > MAX_ITEMS || items.isEmpty()) throw new IOException();
+        if (items.isEmpty()) throw new IOException();
+        byte[] plain = encode(items);
+        byte[] salt = new byte[16], nonce = new byte[12];
+        SecureRandom random = new SecureRandom();
+        random.nextBytes(salt);
+        random.nextBytes(nonce);
+        byte[] encrypted = cipher(Cipher.ENCRYPT_MODE, password, salt, nonce).doFinal(plain);
+        Arrays.fill(plain, (byte) 0);
+        DataOutputStream out = new DataOutputStream(stream);
+        out.writeInt(MAGIC);
+        out.write(salt);
+        out.write(nonce);
+        out.writeInt(encrypted.length);
+        out.write(encrypted);
+        out.flush();
+    }
+
+    static byte[] encode(List<Item> items) throws IOException {
+        if (items.size() > MAX_ITEMS) throw new IOException();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream body = new DataOutputStream(bytes);
         body.writeInt(items.size());
@@ -56,18 +78,7 @@ final class ClipArchive {
             body.write(value);
             if (bytes.size() > MAX_BYTES) throw new IOException();
         }
-        byte[] salt = new byte[16], nonce = new byte[12];
-        SecureRandom random = new SecureRandom();
-        random.nextBytes(salt);
-        random.nextBytes(nonce);
-        byte[] encrypted = cipher(Cipher.ENCRYPT_MODE, password, salt, nonce).doFinal(bytes.toByteArray());
-        DataOutputStream out = new DataOutputStream(stream);
-        out.writeInt(MAGIC);
-        out.write(salt);
-        out.write(nonce);
-        out.writeInt(encrypted.length);
-        out.write(encrypted);
-        out.flush();
+        return bytes.toByteArray();
     }
 
     static List<Item> read(InputStream stream, char[] password) throws Exception {
@@ -82,9 +93,13 @@ final class ClipArchive {
         in.readFully(encrypted);
         if (in.read() != -1) throw new IOException();
         byte[] plain = cipher(Cipher.DECRYPT_MODE, password, salt, nonce).doFinal(encrypted);
+        return decode(plain);
+    }
+
+    static List<Item> decode(byte[] plain) throws IOException {
         try (DataInputStream body = new DataInputStream(new ByteArrayInputStream(plain))) {
             int count = body.readInt();
-            if (count <= 0 || count > MAX_ITEMS) throw new IOException();
+            if (count < 0 || count > MAX_ITEMS) throw new IOException();
             List<Item> items = new ArrayList<>();
             for (int i = 0; i < count; i++) {
                 boolean pinned = body.readBoolean();

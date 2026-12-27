@@ -16,6 +16,7 @@ public final class AquaClipboardRuntime {
     public static boolean isInstalled() { return false; }
     public static boolean hasLength() { return false; }
     public static boolean hasRetention() { return false; }
+    public static boolean hasAutoBackup() { return false; }
     public static boolean hasHistory() { return false; }
 
     private static boolean expanded() {

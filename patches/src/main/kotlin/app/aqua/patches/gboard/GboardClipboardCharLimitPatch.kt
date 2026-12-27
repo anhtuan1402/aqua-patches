@@ -142,6 +142,18 @@ val gboardClipboardCharLimitPatch = patch(
             }
             enable("hasPreview")
         }
+        // Provider writes may overwrite p0. Notify at entry, then debounce on the
+        // worker so the transaction completes before reading the clipboard.
+        val mutations = methods("Lcom/google/android/apps/inputmethod/libs/clipboard/ClipboardContentProvider;")
+            .filter { it.name in setOf("insert", "delete", "update") &&
+                it.parameterTypes.firstOrNull()?.toString() == "Landroid/net/Uri;" }
+        if (mutations.map { it.name }.toSet().size == 3) {
+            mutations.forEach {
+                it.addInstructions(0, "invoke-static/range {p0 .. p0}, " +
+                    "Ldev/coloros17/gboard/extension/settings/AutoBackup;->clipboard(Landroid/content/ContentProvider;)V")
+            }
+            enable("hasAutoBackup")
+        }
         enable("isInstalled")
     }
 }

@@ -96,7 +96,9 @@ final class StickerStore {
             try (OutputStream dest = new FileOutputStream(output)) {
                 if (!image.compress(Bitmap.CompressFormat.PNG, 100, dest)) return false;
             }
-            return output.renameTo(new File(dir, UUID.randomUUID().toString().replace("-", "") + ".png"));
+            boolean saved = output.renameTo(new File(dir, UUID.randomUUID().toString().replace("-", "") + ".png"));
+            if (saved) dev.coloros17.gboard.extension.settings.AutoBackup.changed(context, 2);
+            return saved;
         } catch (IOException | RuntimeException ignored) {
             return false;
         } finally {

@@ -1,5 +1,6 @@
 package app.aqua.patches.gboard
 
+import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
@@ -42,6 +43,23 @@ val colorOs17UiPatch = patch(
 
     execute {
         // 1. InputView lifecycle hooks (live backdrop blur, contour glow, keycaps, Monet Enter, seamless nav)
+        // Gboard resets the action key when the editor session ends, before the
+        // system starts hiding the IME window. Mark the final frame for restyling.
+        var imeType = "Lcom/android/inputmethod/latin/LatinIME;"
+        while (imeType != "Landroid/inputmethodservice/InputMethodService;") {
+            if (classDefByOrNull { it.type == imeType } == null) break
+            val ime = mutableClassDefBy(imeType)
+            val finish = ime.methods.singleOrNull {
+                it.name == "onFinishInputView" && it.implementation != null &&
+                    it.parameterTypes.map(CharSequence::toString) == listOf("Z")
+            }
+            if (finish != null) {
+                finish.addInstructions(0, "invoke-static {}, $KEYBOARD_RUNTIME->onEditorFinishing()V")
+                break
+            }
+            imeType = ime.superclass ?: break
+        }
+
         val inputView = mutableClassDefBy(INPUT_VIEW_CLASS)
         hookOrAddOverride(
             targetClass = inputView,
