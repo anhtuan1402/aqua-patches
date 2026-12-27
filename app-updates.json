@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-27T12:14:58",
-  "bundle_version": "1.25.6",
+  "updated_at": "2026-12-27T12:40:14",
+  "bundle_version": "1.25.7",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
@@ -19,8 +19,8 @@
     },
     "locket": {
       "package": "com.locket.Locket",
-      "version": "1.25.6",
-      "notes": "* fix(locket): apply fix/locket-camera-only-filters onto main and bump v1.25.6 (397308e)"
+      "version": "1.25.7",
+      "notes": "* fix(locket): lift filter bar above camera/video button, put off filter first and bump v1.25.7 (28fa97f)"
     },
     "blockblast": {
       "package": "com.block.juggle",
