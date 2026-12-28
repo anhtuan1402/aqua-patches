@@ -8,6 +8,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.accounts.AccountManager;
 import android.accounts.AuthenticatorDescription;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -98,6 +99,21 @@ public final class ZaloMicroGSupport {
         Provider chosen = resolve(context);
         if (chosen != null) return chosen.type;
         return DriveConnection.mode(context) == 2 ? "app.revanced" : "app.morphe";
+    }
+
+    /** The optional GoogleApi client targets system GMS. MicroG 8 exposes the
+     * explicit GetToken service used by the other built-in branch of GoogleAuthUtil. */
+    public static boolean usePlayServicesApi(boolean original) {
+        return original && !CURRENT.equals(availablePackage(context()));
+    }
+
+    // GoogleAuthUtil caches this component in its static initializer. Re-resolve
+    // its package on each operation, preserving the exact original service class.
+    public static ComponentName currentService(ComponentName original) {
+        if (original == null) return null;
+        String name = availablePackage(context());
+        return name == null || name.equals(original.getPackageName()) ? original
+            : new ComponentName(name, original.getClassName());
     }
 
     public static boolean checkGmsCore(Activity activity) {

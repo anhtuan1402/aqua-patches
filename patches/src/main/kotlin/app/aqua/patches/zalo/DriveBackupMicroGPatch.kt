@@ -23,6 +23,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import org.w3c.dom.Element
@@ -45,6 +46,15 @@ private fun wireTransfer(owner: ClassDef, mutable: () -> Iterable<MutableMethod>
         fun ref(i: Int) = (code.getOrNull(i) as? ReferenceInstruction)?.reference?.toString()
         fun find(s: String) = code.indices.singleOrNull { ref(it) == s } ?: -1
         when (owner.type) {
+            "Lz71;" -> {
+                val start = find("Ljava/lang/Thread;->start()V")
+                if (source.name == "s" && source.parameterTypes == listOf("I", "Z") &&
+                    start > 0 && ref(start - 1) == "Lz71;->f:Lmlq;" &&
+                    code.getOrNull(start + 1)?.opcode == Opcode.MONITOR_EXIT &&
+                    code.getOrNull(start + 2)?.opcode == Opcode.RETURN) {
+                    edit(source, start + 2, "{}, $TRANSFER->accepted()V")
+                }
+            }
             "Lg11;" -> {
                 if (source.name != "D" || source.parameterTypes.isNotEmpty() ||
                     find("NEED_SHOW_SCREEN_EMPTY_BACKUP_INFO_${'$'}{UserID}") < 0) continue
@@ -270,6 +280,16 @@ val driveBackupMicroGPatch = patch(
         check(GoogleAuthTokenService.matchAll(1..1).size == 1)
         check(GoogleAccountIdProvider.matchAll(1..1).size == 1)
         check(DriveTokenRefresher.matchAll(1..1).size == 1)
+        val googleAuth = GoogleAuthTokenService.classDef
+        // This feature selector chooses the Play services API or the existing explicit
+        // GetToken service. Keep the application's account and consent checks intact.
+        val apiSelector = googleAuth.methods.singleOrNull { method ->
+            method.accessFlags and AccessFlags.STATIC.value != 0 && method.returnType == "Z" &&
+                method.parameterTypes == listOf("Landroid/content/Context;") &&
+                method.implementation?.instructions?.any {
+                    (it as? WideLiteralInstruction)?.wideLiteral == GMS_TOKEN_API_MIN_VERSION
+                } == true
+        }
         val authOwners = setOf(
             GoogleAuthTokenService.classDef.type,
             GoogleAccountIdProvider.classDef.type,
@@ -300,7 +320,7 @@ val driveBackupMicroGPatch = patch(
         val counts = mutableMapOf("binding" to 0, "type" to 0, "picker" to 0, "refresh" to 0, "result" to 0, "launch" to 0)
         var refreshMethodName: String? = null
         classDefForEach { classDef ->
-            if (classDef.type == "Lg11;" || classDef.type == "Lgak;" || classDef.type == "Lmlq;") {
+            if (classDef.type == "Lz71;" || classDef.type == "Lg11;" || classDef.type == "Lgak;" || classDef.type == "Lmlq;") {
                 wireTransfer(classDef) { mutableClassDefBy(classDef).methods }
             }
             // Account views also render backup status. Apply both edits in one reverse
@@ -330,6 +350,35 @@ val driveBackupMicroGPatch = patch(
                 for (index in originalCode.indices.reversed()) {
                     val instruction = originalCode[index]
                     val reference = (instruction as? ReferenceInstruction)?.reference
+                    if (accountOwner && classDef.type in authOwners && apiSelector != null &&
+                        reference is MethodReference && reference.definingClass == googleAuth.type &&
+                        reference.name == apiSelector.name && reference.parameterTypes == apiSelector.parameterTypes &&
+                        reference.returnType == "Z" && instruction.opcode == Opcode.INVOKE_STATIC &&
+                        originalCode.getOrNull(index + 1)?.opcode == Opcode.MOVE_RESULT &&
+                        originalCode.getOrNull(index + 2)?.opcode == Opcode.IF_EQZ
+                    ) {
+                        val result = (originalCode[index + 1] as OneRegisterInstruction).registerA
+                        method.addInstructions(
+                            index + 2,
+                            "invoke-static/range {v$result .. v$result}, $MICROG_SUPPORT->usePlayServicesApi(Z)Z\n" +
+                                "move-result v$result",
+                        )
+                    }
+                    if (classDef.type in authOwners && instruction.opcode == Opcode.SGET_OBJECT &&
+                        reference is FieldReference && reference.definingClass == googleAuth.type &&
+                        reference.type == "Landroid/content/ComponentName;" &&
+                        (originalCode.getOrNull(index + 1) as? ReferenceInstruction)?.reference.let {
+                            it is MethodReference && it.definingClass == googleAuth.type &&
+                                it.parameterTypes.getOrNull(1)?.toString() == "Landroid/content/ComponentName;"
+                        }
+                    ) {
+                        val result = (instruction as OneRegisterInstruction).registerA
+                        method.addInstructions(
+                            index + 1,
+                            "invoke-static/range {v$result .. v$result}, $MICROG_SUPPORT->currentService(" +
+                                "Landroid/content/ComponentName;)Landroid/content/ComponentName;\nmove-result-object v$result",
+                        )
+                    }
                     if (backupUi && reference is MethodReference && reference.isBackupTextSetter()) {
                         val receiver = when (instruction.opcode) {
                             Opcode.INVOKE_VIRTUAL -> (instruction as FiveRegisterInstruction).registerC
@@ -466,13 +515,6 @@ private fun wrapDriveGetToken(refresher: MutableMethod, authUtil: ClassDef) {
         )
     }
 
-    val pathCheck = authUtil.methods.filter { method ->
-        isStatic(method) && method.returnType == "Z" &&
-            method.parameterTypes.joinToString("") == "Landroid/content/Context;" &&
-            method.implementation?.instructions?.any {
-                (it as? WideLiteralInstruction)?.wideLiteral == GMS_TOKEN_API_MIN_VERSION
-            } == true
-    }
     val recovery = mutableClassDefBy(DRIVE_TOKEN_RECOVERY)
     fun bakeString(stub: String, value: String) {
         val method = recovery.methods.single { it.name == stub && it.parameterTypes.isEmpty() }
@@ -481,5 +523,4 @@ private fun wrapDriveGetToken(refresher: MutableMethod, authUtil: ClassDef) {
     }
     bakeString("googleAuthUtilClass", authUtil.type.removePrefix("L").removeSuffix(";").replace('/', '.'))
     bakeString("googleAuthGetTokenMethod", getTokenName)
-    if (pathCheck.size == 1) bakeString("googleAuthPathMethod", pathCheck.single().name)
 }

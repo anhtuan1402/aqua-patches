@@ -68,11 +68,6 @@ public final class DriveTokenRecovery {
         return null;
     }
 
-    /** Replaced by DriveBackupMicroGPatch with GoogleAuthUtil's path check method name (optional). */
-    static String googleAuthPathMethod() {
-        return null;
-    }
-
     public static String getToken(Context context, Account account, String scope) throws Throwable {
         return callGetToken(
             context,
@@ -112,7 +107,7 @@ public final class DriveTokenRecovery {
             return (String) method.invoke(null, args);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
-            Log.w(TAG, "Drive getToken failed: " + cause.getClass().getSimpleName() + ": " + cause.getMessage());
+            Log.w(TAG, "Drive getToken failed: " + cause.getClass().getSimpleName());
             throw cause;
         }
     }

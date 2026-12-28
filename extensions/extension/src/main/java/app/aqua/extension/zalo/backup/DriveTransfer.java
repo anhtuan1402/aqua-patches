@@ -29,20 +29,31 @@ public final class DriveTransfer {
         return presenter.get() != null;
     }
 
+    // Called only after the native scheduler has started its worker and released its lock.
+    public static void accepted() {
+        Session s = active;
+        if (s != null && s.requested) MAIN.post(() -> {
+            if (s != active || s.observed) return;
+            s.observed = true;
+            s.message(s.vi ? "Zalo đã bắt đầu sao lưu. Đang chờ bước xử lý ảnh."
+                : "Zalo started backup. Waiting for the photo stage.");
+        });
+    }
+
     public static void media(boolean enabled) {
         Session s = active;
-        if (s != null) s.update(enabled ? "Zalo đã chọn sao lưu ảnh" : "Zalo bỏ qua ảnh trong lần sao lưu này",
+        if (s != null && s.requested) s.update(enabled ? "Zalo đã chọn sao lưu ảnh" : "Zalo bỏ qua ảnh trong lần sao lưu này",
             enabled ? "Photos included" : "Zalo skipped photos for this backup");
     }
 
     public static void syncing() {
         Session s = active;
-        if (s != null) s.update("Đang đồng bộ ảnh với Drive", "Syncing photos with Drive");
+        if (s != null && s.requested) s.update("Đang đồng bộ ảnh với Drive", "Syncing photos with Drive");
     }
 
     public static void progress(int percent) {
         Session s = active;
-        if (s == null || percent < 0 || percent > 100 || percent == s.percent) return;
+        if (s == null || !s.requested || percent < 0 || percent > 100 || percent == s.percent) return;
         s.percent = percent;
         s.update("Đang tải gói ảnh lên Drive · " + percent + "%", "Uploading photo archive · " + percent + "%");
     }
@@ -50,7 +61,8 @@ public final class DriveTransfer {
     public static void returned() {
         Session s = active;
         if (s != null) MAIN.post(() -> {
-            if (active != s) return;
+            if (active != s || !s.requested) return;
+            s.observed = true;
             MAIN.removeCallbacks(s.retry);
             s.message(s.vi ? "Đã kết thúc bước đồng bộ. Mở lại mục ảnh để kiểm tra số còn chờ."
                 : "Sync step ended. Reopen photo backup to check the remaining count.");
@@ -74,6 +86,7 @@ public final class DriveTransfer {
         Session s = active;
         if (s != null) MAIN.post(() -> {
             if (s != active || !s.requested) return;
+            s.observed = true;
             s.message(reason(code, s.vi) + " (" + code + ")");
             if ((code == 2006 || code == 2010) && !s.retried) s.waitForNetwork(code);
         });
@@ -102,9 +115,17 @@ public final class DriveTransfer {
         final boolean vi;
         final String body, user, provider;
         volatile int percent = -1;
-        boolean retried, requested;
+        boolean retried;
+        volatile boolean requested, observed;
         long deadline;
         final Runnable timeout = this::close;
+        final Runnable checkStart = this::checkStart;
+
+        void checkStart() {
+            if (active != this || observed || !requested) return;
+            message(vi ? "Chưa thấy Zalo bắt đầu sao lưu. Đóng hộp thoại để kiểm tra yêu cầu cấp quyền hoặc thiết lập của Zalo."
+                : "Backup start not confirmed. Close this dialog to check for consent or setup prompts.");
+        }
 
         Session(AlertDialog dialog, Activity activity, TextView label, Object target, boolean vi, String body) {
             this.dialog = dialog;
@@ -122,6 +143,7 @@ public final class DriveTransfer {
                 message(vi ? "Đã dừng theo dõi. Kiểm tra lại tiến độ trong Zalo." : "Monitoring ended. Check Zalo for progress.");
             }
             MAIN.removeCallbacks(timeout);
+            MAIN.removeCallbacks(checkStart);
             MAIN.removeCallbacks(retry);
             if (active == this) active = null;
         }
@@ -131,6 +153,7 @@ public final class DriveTransfer {
         }
 
         void update(String vn, String en) {
+            observed = true;
             MAIN.post(() -> message(vi ? vn : en));
         }
 
@@ -166,16 +189,21 @@ public final class DriveTransfer {
                 Method start = target.getClass().getDeclaredMethod("W", int.class);
                 start.setAccessible(true);
                 percent = -1;
-                message(vi ? "Đã yêu cầu sao lưu. Đang chờ Zalo xử lý ảnh." : "Backup requested. Waiting for the photo stage.");
+                observed = false;
+                message(vi ? "Đang chờ Zalo xác nhận…" : "Waiting for Zalo to confirm…");
                 requested = true;
                 start.invoke(target, 8);
+                MAIN.removeCallbacks(checkStart);
+                MAIN.postDelayed(checkStart, 20_000L);
             } catch (ReflectiveOperationException | RuntimeException e) {
+                requested = false;
                 message(vi ? "Không khởi chạy được. Dùng nút Sao lưu gốc của Zalo." : "Cannot start. Use Zalo’s backup button.");
             }
         }
 
         void waitForNetwork(int code) {
             retried = true;
+            MAIN.removeCallbacks(checkStart);
             deadline = SystemClock.elapsedRealtime() + 90_000L;
             message((code == 0 ? "" : reason(code, vi) + " (" + code + ")\n") + (vi ? "Chờ kết nối để thử lại một lần trong 90 giây" : "Waiting up to 90 seconds for one retry"));
             MAIN.postDelayed(retry, 5000);
