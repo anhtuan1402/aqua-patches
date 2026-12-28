@@ -52,7 +52,6 @@ public final class DriveTokenRecovery {
         android.text.TextUtils.join(".", new String[]{"com.google.android.gms.auth", "GetToken"});
     private static final long WAKE_TIMEOUT_MS = 5_000L;
     private static final long NOTIFY_INTERVAL_MS = 6 * 60 * 60 * 1000L;
-    private static final String MICROG_PACKAGE = "app.revanced.android.gms";
 
     private static volatile Method refreshMethod;
     private static volatile Method getTokenMethod;
@@ -120,7 +119,7 @@ public final class DriveTokenRecovery {
 
     private static void wakeMicroGIfStopped(Context context) {
         try {
-            if (context == null || isMainThread() || !isStopped(context, MICROG_PACKAGE)) return;
+            if (context == null || isMainThread() || !isStopped(context, ZaloMicroGSupport.packageName())) return;
             Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
             CountDownLatch connected = new CountDownLatch(1);
             ServiceConnection connection = new ServiceConnection() {
@@ -142,7 +141,7 @@ public final class DriveTokenRecovery {
                     connected.countDown();
                 }
             };
-            Intent intent = new Intent().setComponent(new ComponentName(MICROG_PACKAGE, GET_TOKEN_SERVICE));
+            Intent intent = new Intent().setComponent(new ComponentName(ZaloMicroGSupport.packageName(), GET_TOKEN_SERVICE));
             try {
                 boolean bound = app.bindService(intent, connection, Context.BIND_AUTO_CREATE);
                 if (bound) connected.await(WAKE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
@@ -304,11 +303,11 @@ public final class DriveTokenRecovery {
     private static void notifyMicroGStoppedIfNeeded() {
         try {
             Context context = ZaloEnv.appContext();
-            if (context == null || !isStopped(context, MICROG_PACKAGE)) return;
+            if (context == null || !isStopped(context, ZaloMicroGSupport.packageName())) return;
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             long now = System.currentTimeMillis();
             if (now - prefs.getLong(KEY_LAST_STOPPED_NOTIFIED, 0L) < NOTIFY_INTERVAL_MS) return;
-            Intent open = context.getPackageManager().getLaunchIntentForPackage(MICROG_PACKAGE);
+            Intent open = context.getPackageManager().getLaunchIntentForPackage(ZaloMicroGSupport.packageName());
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (open == null || manager == null) return;
             boolean vietnamese = ZaloEnv.isVietnamese(context);

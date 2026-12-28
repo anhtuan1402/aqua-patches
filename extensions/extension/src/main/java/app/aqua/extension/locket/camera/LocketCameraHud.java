@@ -1204,6 +1204,12 @@ public final class LocketCameraHud {
         sLp.leftMargin = dp(activity, 8);
         sLp.rightMargin = dp(activity, 8);
         bar.addView(scroll, sLp);
+        if (cameraEnabled) {
+            LinearLayout.LayoutParams off = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, circleSize);
+            off.rightMargin = dp(activity, 6);
+            bar.addView(filterOffButton(activity, null), off);
+        }
 
         // Right circular Filter Drawer button (stacked-cameras icon)
         FrameLayout sheetBtn = new FrameLayout(activity);
@@ -1238,6 +1244,38 @@ public final class LocketCameraHud {
             .setDuration(260L)
             .setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
             .start();
+    }
+
+    private static void disableFilters(Activity activity) {
+        LocketSettings.setFilmStyleId(LocketFilmStyle.ORIGINAL_ID);
+        LocketSettings.setBeautyPresetId(LocketBeautyEngine.NONE_ID);
+        savedCarouselScrollX = 0;
+        collapseCarousel();
+        ViewGroup preview = cameraPreview(activity);
+        if (preview != null) LocketPreviewWarp.applyLiveEffect(preview);
+        refreshHud(activity);
+    }
+
+    private static TextView filterOffButton(Activity activity, Dialog dialog) {
+        TextView button = new TextView(activity);
+        button.setText(dialog == null ? "Tắt" : "Tắt filter");
+        button.setContentDescription("Tắt bộ lọc màu và làm đẹp");
+        button.setTextColor(0xFFFFC34A);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setPadding(dp(activity, 10), 0, dp(activity, 10), 0);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(activity, 24));
+        pill.setColor(0x20FFB000);
+        pill.setStroke(dp(activity, 1), 0x44FFB000);
+        button.setBackground(pill);
+        button.setOnClickListener(v -> {
+            if (dialog != null) dialog.dismiss();
+            disableFilters(activity);
+        });
+        return button;
     }
 
     private static void updateCarouselSelectionInPlace(
@@ -1314,6 +1352,11 @@ public final class LocketCameraHud {
             dialog.dismiss();
             LocketSettingsPage.show(activity);
         });
+        if (LocketSettings.cameraPatchRegistered()) {
+            header.addView(filterOffButton(activity, dialog), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 40)));
+            header.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
         header.addView(aquaBtn);
         root.addView(header);
 

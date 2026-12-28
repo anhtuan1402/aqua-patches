@@ -90,11 +90,18 @@ private fun replaceAccountPicker(method: MutableMethod, contextOwner: String) = 
     method,
     10,
     """
+        invoke-virtual {p0}, $contextOwner->getContext()Landroid/content/Context;
+        move-result-object v2
+        check-cast v2, Landroid/app/Activity;
+        invoke-static {v2}, $MICROG_SUPPORT->checkGmsCore(Landroid/app/Activity;)Z
+        move-result v1
+        if-eqz v1, :microg_missing
         const/4 v0, 0x1
         new-array v3, v0, [Ljava/lang/String;
         const/4 v1, 0x0
         const/4 v2, 0x0
-        const-string v4, "app.revanced"
+        invoke-static {}, $MICROG_SUPPORT->accountType()Ljava/lang/String;
+        move-result-object v4
         aput-object v4, v3, v1
         const/4 v4, 0x0
         const/4 v5, 0x0
@@ -105,9 +112,6 @@ private fun replaceAccountPicker(method: MutableMethod, contextOwner: String) = 
         invoke-virtual {p0}, $contextOwner->getContext()Landroid/content/Context;
         move-result-object v2
         check-cast v2, Landroid/app/Activity;
-        invoke-static {v2}, $MICROG_SUPPORT->checkGmsCore(Landroid/app/Activity;)Z
-        move-result v1
-        if-eqz v1, :microg_missing
         const/16 v1, 0x3eb
         invoke-virtual {v2, v0, v1}, Landroid/app/Activity;->startActivityForResult(Landroid/content/Intent;I)V
         :microg_missing
@@ -133,21 +137,27 @@ private val driveMicroGManifest = patch {
         document("AndroidManifest.xml").use { document ->
             val application = document.getElementsByTagName("application").item(0) as Element
             val queries = document.manifestQueries()
-            if ((0 until queries.childNodes.length).none {
-                    val node = queries.childNodes.item(it) as? Element
-                    node?.tagName == "package" && node.getAttribute("android:name") == "app.revanced.android.gms"
+            val providers = listOf("app.morphe.android.gms", "app.revanced.android.gms")
+            for (providerPackage in providers) {
+                if ((0 until queries.childNodes.length).none {
+                        val node = queries.childNodes.item(it) as? Element
+                        node?.tagName == "package" && node.getAttribute("android:name") == providerPackage
+                    }
+                ) {
+                    queries.appendChild(
+                        document.createElement("package").apply {
+                            setAttribute("android:name", providerPackage)
+                        },
+                    )
                 }
-            ) {
-                queries.appendChild(
-                    document.createElement("package").apply {
-                        setAttribute("android:name", "app.revanced.android.gms")
-                    },
-                )
             }
-            val metadata = mapOf(
-                "app.revanced.android.gms.SPOOFED_PACKAGE_NAME" to "com.zing.zalo",
-                "app.revanced.android.gms.SPOOFED_PACKAGE_SIGNATURE" to STOCK_ZALO_CERT,
-            )
+            // Both MicroG generations read the same Zalo client metadata in their own namespace.
+            val metadata = buildMap {
+                for (providerPackage in providers) {
+                    put("$providerPackage.SPOOFED_PACKAGE_NAME", "com.zing.zalo")
+                    put("$providerPackage.SPOOFED_PACKAGE_SIGNATURE", STOCK_ZALO_CERT)
+                }
+            }
             metadata.forEach { (name, value) ->
                 val entries = (0 until application.childNodes.length).map { application.childNodes.item(it) }
                     .filterIsInstance<Element>().filter {
@@ -198,7 +208,7 @@ private fun Method.invokes(predicate: (MethodReference) -> Boolean) =
 @Suppress("unused")
 val driveBackupMicroGPatch = patch(
     name = "Drive backup via microG",
-    description = "Enable Google Drive photo backup and use microG for Drive accounts and authentication.",
+    description = "Enable Google Drive photo backup with Morphe MicroG 8 or legacy microG-RE 7.6.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_ZALO)
@@ -268,7 +278,10 @@ val driveBackupMicroGPatch = patch(
                     counts["picker"] = counts.getValue("picker") + 1
                     return@forEach
                 }
-                original.implementation!!.instructions.forEachIndexed { index, instruction ->
+                // A provider call uses two instructions. Walk backwards to preserve original offsets.
+                val originalCode = original.implementation!!.instructions.toList()
+                for (index in originalCode.indices.reversed()) {
+                    val instruction = originalCode[index]
                     val reference = (instruction as? ReferenceInstruction)?.reference
                     val literal = (reference as? StringReference)?.string
                     val register = (instruction as? OneRegisterInstruction)?.registerA
@@ -279,10 +292,12 @@ val driveBackupMicroGPatch = patch(
                         )
                         counts["result"] = counts.getValue("result") + 1
                     } else if (literal == "com.google.android.gms" && classDef.type in authOwners) {
-                        method.replaceInstruction(index, "const-string v$register, \"app.revanced.android.gms\"")
+                        method.replaceInstruction(index, "invoke-static {}, $MICROG_SUPPORT->packageName()Ljava/lang/String;")
+                        method.addInstructions(index + 1, "move-result-object v$register")
                         counts["binding"] = counts.getValue("binding") + 1
                     } else if (literal == "com.google" && classDef.type in scopedAccounts + authOwners) {
-                        method.replaceInstruction(index, "const-string v$register, \"app.revanced\"")
+                        method.replaceInstruction(index, "invoke-static {}, $MICROG_SUPPORT->accountType()Ljava/lang/String;")
+                        method.addInstructions(index + 1, "move-result-object v$register")
                         counts["type"] = counts.getValue("type") + 1
                     }
                     val call = reference as? MethodReference
