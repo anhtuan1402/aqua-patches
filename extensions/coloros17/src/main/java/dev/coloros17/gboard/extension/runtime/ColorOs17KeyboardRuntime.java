@@ -13,6 +13,8 @@ import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.MotionEvent;
@@ -52,6 +54,7 @@ public final class ColorOs17KeyboardRuntime {
     private static final String DOCKED_ROOT_TAG = ".keyboard-base-area.keyboard-outline";
     private static final String FLOATING_ROOT_TAG = ".keyboard-base-area";
     private static final long HIDE_GRACE_MS = 450L;
+    private static final long CONFIG_REFRESH_DEBOUNCE_MS = 32L;
 
     private static final int KIND_SURFACE = 1;
     private static final int KIND_LETTER_KEY = 2;
@@ -70,8 +73,37 @@ public final class ColorOs17KeyboardRuntime {
     private static final WeakHashMap<View, SessionState> SESSIONS = new WeakHashMap<>();
     private static final WeakHashMap<View, ViewTreeObserver.OnGlobalLayoutListener> PANEL_HOOKS = new WeakHashMap<>();
     private static WeakReference<SessionState> activeSessionRef;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile boolean refreshScheduled;
+    private static final Runnable REFRESH_RUNNABLE = () -> {
+        refreshScheduled = false;
+        try {
+            SessionState state = activeSessionRef != null ? activeSessionRef.get() : null;
+            if (state == null || state.hiding) return;
+            View inputView = state.observedInputView;
+            if (inputView == null || !inputView.isAttachedToWindow()) return;
+            state.appliedConfigVersion = -1;
+            applyIfReady(inputView, state);
+            View root = state.keyboardRoot != null ? state.keyboardRoot.get() : null;
+            if (root != null && root.isAttachedToWindow()) {
+                root.invalidate();
+            }
+        } catch (Throwable ignored) {
+        }
+    };
 
     private ColorOs17KeyboardRuntime() {
+    }
+
+    /**
+     * Re-applies the latest Aqua Settings snapshot onto the currently visible keyboard session
+     * (e.g. while testing in the pinned EditText inside ColorOs17SettingsActivity).
+     * Coalesced to ~32ms so dragging sliders stays smooth.
+     */
+    public static void onConfigChanged() {
+        if (refreshScheduled) return;
+        refreshScheduled = true;
+        MAIN.postDelayed(REFRESH_RUNNABLE, CONFIG_REFRESH_DEBOUNCE_MS);
     }
 
     public static void onAccessPointsPanelAttached(View panelView) {
