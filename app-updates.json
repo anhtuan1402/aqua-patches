@@ -1,11 +1,11 @@
 {
-  "updated_at": "2026-12-27T14:07:08",
-  "bundle_version": "1.26.0",
+  "updated_at": "2026-12-28T02:13:20",
+  "bundle_version": "1.26.1",
   "apps": {
     "zalo": {
       "package": "com.zing.zalo",
-      "version": "1.26.0",
-      "notes": "* feat(zalo): add five adaptive launcher icons and a preview grid (dbff410)"
+      "version": "1.26.1",
+      "notes": "* feat: support Morphe MicroG 8 and legacy microG for Zalo Drive and add Locket filter off buttons (9ad8f41)"
     },
     "facebook": {
       "package": "com.facebook.katana",
@@ -19,18 +19,18 @@
     },
     "locket": {
       "package": "com.locket.Locket",
-      "version": "1.25.9",
-      "notes": "* fix(locket): grade CaptureState preview bitmap, support TextureView AGSL live filter and bump v1.25.9 (1b2e4f1)"
+      "version": "1.26.1",
+      "notes": "* feat: support Morphe MicroG 8 and legacy microG for Zalo Drive and add Locket filter off buttons (9ad8f41)"
     },
     "blockblast": {
       "package": "com.block.juggle",
-      "version": "1.25.3",
-      "notes": "* chore: add compatible support for Block Blast! 11.2.5 (b36ae10)"
+      "version": "1.26.1",
+      "notes": "* chore: add compatible support for Block Blast! 11.2.6 (8b2c6f5)"
     },
     "gboard": {
       "package": "com.google.android.inputmethod.latin",
-      "version": "1.25.5",
-      "notes": "* fix(gboard): retain only the latest verified automatic backup (ded7d36)\n* fix(gboard): replace the toolbar with sticker controls over the live keyboard backdrop (e0aa740)"
+      "version": "1.26.1",
+      "notes": "* feat(gboard): apply Aqua Settings changes to the live keyboard in realtime (2390108)"
     },
     "mihome": {
       "package": "com.xiaomi.smarthome",

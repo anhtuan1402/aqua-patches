@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.26.0** (`main`) · **75 patches** across **7 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.26.1** (`main`) · **75 patches** across **7 apps** · back to [README](README.md)
 
 ---
 
@@ -8,7 +8,7 @@
 
 <img src="https://publicmetadata.co.uk/com.block.juggle" width="48" height="48" alt="">
 
-**Supported versions:** `11.2.5` `11.2.4` `11.2.2` `10.4.5`
+**Supported versions:** `11.2.6` `11.2.5` `11.2.4` `11.2.2` `10.4.5`
 
 | Patch | Details |
 |---|---|
@@ -134,7 +134,7 @@
 | **Confirm before calling** | Show a confirmation dialog before placing a voice, video, or group call from a chat header to prevent accidental calls, controlled via Aqua Settings. |
 | **Custom Google Maps API key** | Replaces Zalo's Google Maps API key with your own so Maps and live location sharing keep working after the app is re-signed. Create a Maps SDK for Android key in Google Cloud Console and restrict it to package com.zing.zalo with the SHA-1 of the key that signs your patched app (Morphe Manager shows it), or leave the key unrestricted. Does nothing while the key is empty.<br><sub>Options: Google Maps API key</sub> |
 | **Disable update popups** | Block Zalo's Google Play in-app update prompts, remote update nags, and new-version notifications so patched installs are not nagged to overwrite themselves. |
-| **Drive backup via microG** | Enable Google Drive photo backup and use microG for Drive accounts and authentication. |
+| **Drive backup via microG** | Enable Google Drive photo backup with Morphe MicroG 8 or legacy microG-RE 7.6. |
 | **Ghi âm cuộc gọi** | Ghi âm cuộc gọi thoại và nhóm (thủ công hoặc tự động), chọn AAC/Opus và mức bitrate. Tìm kiếm, nghe lại, tải về máy và xóa bản ghi trong Cài đặt Aqua. |
 | **Hide Zalo Video ads** | Stop Zalo Video from loading sponsored videos, overlay, comment and outstream ads when enabled in Aqua Settings. |
 | **Hide ads in Messages** | Hide Z Instant Ads rows in Zalo's Messages page when enabled in Aqua Settings. |

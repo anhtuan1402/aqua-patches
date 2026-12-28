@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.26.0",
+  "version": "1.26.1",
   "patches": [
     {
       "name": "60s video recording",
@@ -915,7 +915,7 @@
     },
     {
       "name": "Drive backup via microG",
-      "description": "Enable Google Drive photo backup and use microG for Drive accounts and authentication.",
+      "description": "Enable Google Drive photo backup with Morphe MicroG 8 or legacy microG-RE 7.6.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -2537,6 +2537,13 @@
           "formFactor": "MOBILE",
           "targets": [
             {
+              "version": "11.2.6",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 25,
+              "description": "Android 7.1+ (XAPK)"
+            },
+            {
               "version": "11.2.5",
               "versionCodes": null,
               "isExperimental": false,
@@ -2822,6 +2829,13 @@
           "signatures": null,
           "formFactor": "MOBILE",
           "targets": [
+            {
+              "version": "11.2.6",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 25,
+              "description": "Android 7.1+ (XAPK)"
+            },
             {
               "version": "11.2.5",
               "versionCodes": null,
