@@ -116,6 +116,10 @@ public final class DriveConnection {
     }
 
     public static void show(Activity a, boolean vi) {
+        show(a, vi, null);
+    }
+
+    static void show(Activity a, boolean vi, String pending) {
         String provider = ZaloMicroGSupport.availablePackage(a);
         int net = network(a);
         String internet = net == OK ? (vi ? "Đã kết nối Internet" : "Internet available")
@@ -141,10 +145,30 @@ public final class DriveConnection {
                 + "\n" + (vi ? "Xác thực thành công gần nhất: " : "Last authorized: ")
                 + time(p.getLong(provider + ".ok", 0), vi);
         }
-        body += vi ? "\n\nĐây là trạng thái xác thực của microG. Xem tiến độ sao lưu ảnh trong Sao lưu và khôi phục của Zalo."
-            : "\n\nThis shows microG authorization only. See Zalo Backup and Restore for photo backup progress.";
-        new AlertDialog.Builder(a).setTitle(vi ? "Trạng thái kết nối Drive" : "Drive connection status")
-            .setMessage(body).setPositiveButton(vi ? "Đóng" : "Close", null)
-            .setNeutralButton(vi ? "Làm mới" : "Refresh", (dialog, which) -> show(a, vi)).show();
+        if (pending != null) {
+            body = pending + "\n\n" + body;
+            body += vi ? "\n\nXác thực thành công chưa có nghĩa là ảnh đã tải lên. Nhấn mũi tên ở mục Sao lưu ảnh vào Google Drive để kiểm tra tài khoản và quyền truy cập."
+                : "\n\nAuthorization does not confirm upload. Open the Google Drive photo backup arrow to check account and access.";
+        } else {
+            body += vi ? "\n\nXem tiến độ sao lưu ảnh trong Sao lưu và khôi phục của Zalo."
+                : "\n\nSee Zalo Backup and Restore for photo backup progress.";
+        }
+        AlertDialog.Builder dialog = new AlertDialog.Builder(a)
+            .setTitle(vi ? "Trạng thái kết nối Drive" : "Drive connection status")
+            .setMessage(body).setPositiveButton(vi ? "Đóng" : "Close", null);
+        if (pending == null) {
+            dialog.setNeutralButton(vi ? "Làm mới" : "Refresh", (d, which) -> show(a, vi));
+        }
+        if (pending != null) {
+            dialog.setNegativeButton(vi ? "Chọn microG" : "Select microG", (d, which) ->
+                new AlertDialog.Builder(a).setTitle("microG")
+                    .setSingleChoiceItems(new String[]{vi ? "Tự động" : "Automatic", "Morphe MicroG 8+", "microG-RE 7.6"},
+                        mode(a), (picker, choice) -> {
+                            picker.dismiss();
+                            select(a, choice, vi);
+                        })
+                    .setNegativeButton(vi ? "Hủy" : "Cancel", null).show());
+        }
+        dialog.show();
     }
 }

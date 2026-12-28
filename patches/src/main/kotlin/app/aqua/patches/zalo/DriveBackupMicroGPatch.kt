@@ -22,6 +22,7 @@ import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -205,6 +206,34 @@ private fun Method.invokes(predicate: (MethodReference) -> Boolean) =
         ((it as? ReferenceInstruction)?.reference as? MethodReference)?.let(predicate) == true
     } == true
 
+// Only instrument backup UI bindings. No global listener or chat-screen traversal.
+private fun bindDriveCard(owner: ClassDef, mutable: () -> Iterable<MutableMethod>) {
+    owner.methods.forEach { source ->
+        val code = source.implementation?.instructions?.toList() ?: return@forEach
+        var target: MutableMethod? = null
+        for (index in code.indices.reversed()) {
+            val insn = code[index]
+            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+            if (ref.name != "setText" || ref.returnType != "V" ||
+                ref.parameterTypes.firstOrNull()?.toString() !in listOf("Ljava/lang/CharSequence;", "Ljava/lang/String;", "I")
+            ) continue
+            val receiver = when (insn.opcode) {
+                Opcode.INVOKE_VIRTUAL -> (insn as FiveRegisterInstruction).registerC
+                Opcode.INVOKE_VIRTUAL_RANGE -> (insn as RegisterRangeInstruction).startRegister
+                else -> continue
+            }
+            val method = target ?: mutable().single {
+                it.name == source.name && it.parameterTypes == source.parameterTypes && it.returnType == source.returnType
+            }.also { target = it }
+            method.addInstructions(
+                index + 1,
+                "invoke-static/range {v$receiver .. v$receiver}, " +
+                    "Lapp/aqua/extension/zalo/backup/DriveBackupCard;->bind(Ljava/lang/Object;)V",
+            )
+        }
+    }
+}
+
 @Suppress("unused")
 val driveBackupMicroGPatch = patch(
     name = "Drive backup via microG",
@@ -262,7 +291,12 @@ val driveBackupMicroGPatch = patch(
         val counts = mutableMapOf("binding" to 0, "type" to 0, "picker" to 0, "refresh" to 0, "result" to 0, "launch" to 0)
         var refreshMethodName: String? = null
         classDefForEach { classDef ->
-            if (classDef.type !in owners) return@classDefForEach
+            if (classDef.type !in owners) {
+                if (classDef.type.startsWith("Lcom/zing/zalo/ui/backuprestore/")) {
+                    bindDriveCard(classDef) { mutableClassDefBy(classDef).methods }
+                }
+                return@classDefForEach
+            }
             val mutableClass = mutableClassDefBy(classDef)
             classDef.methods.filter { it.implementation != null }.forEach { original ->
                 val method = mutableClass.methods.single {
