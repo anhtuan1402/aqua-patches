@@ -26,7 +26,7 @@ public final class ZaloMicroGSupport {
     private static final String TAG = "AquaMicroG";
     private static final String CURRENT = "app.morphe.android.gms";
     private static final String LEGACY = "app.revanced.android.gms";
-    private static volatile Provider selected;
+    private static volatile Context app;
 
     private static final class Provider {
         final String name;
@@ -56,8 +56,9 @@ public final class ZaloMicroGSupport {
     // Use the authenticator registered by the selected build. Never enumerate user accounts.
     private static Provider resolve(Context context) {
         if (context == null) return null;
-        boolean current = enabled(context, CURRENT);
-        boolean legacy = enabled(context, LEGACY);
+        int mode = DriveConnection.mode(context);
+        boolean current = mode != 2 && enabled(context, CURRENT);
+        boolean legacy = mode != 1 && enabled(context, LEGACY);
         if (!current && !legacy) return null;
         try {
             AuthenticatorDescription[] types = AccountManager.get(context).getAuthenticatorTypes();
@@ -74,36 +75,43 @@ public final class ZaloMicroGSupport {
         return current ? new Provider(CURRENT, "app.morphe") : new Provider(LEGACY, "app.revanced");
     }
 
-    // Keep account selection, Drive binding and service lookup on one provider.
-    private static synchronized Provider provider() {
-        if (selected == null) selected = resolve(ZaloEnv.appContext());
-        return selected;
+    static Context context() {
+        return app != null ? app : ZaloEnv.appContext();
+    }
+
+    // No process-wide selection cache. A service can be removed, disabled or
+    // updated between two scheduled backups without restarting Zalo.
+    static String availablePackage(Context context) {
+        Provider chosen = resolve(context);
+        return chosen == null ? null : chosen.name;
     }
 
     public static String packageName() {
-        Provider provider = provider();
-        return provider == null ? CURRENT : provider.name;
+        Context context = context();
+        Provider chosen = resolve(context);
+        if (chosen != null) return chosen.name;
+        return DriveConnection.mode(context) == 2 ? LEGACY : CURRENT;
     }
 
     public static String accountType() {
-        Provider provider = provider();
-        return provider == null ? "app.morphe" : provider.type;
+        Context context = context();
+        Provider chosen = resolve(context);
+        if (chosen != null) return chosen.type;
+        return DriveConnection.mode(context) == 2 ? "app.revanced" : "app.morphe";
     }
 
     public static boolean checkGmsCore(Activity activity) {
         if (activity == null) return false;
-        synchronized (ZaloMicroGSupport.class) {
-            if (selected == null || !enabled(activity, selected.name)) selected = resolve(activity);
-            if (selected != null) return true;
-        }
+        app = activity.getApplicationContext();
+        if (resolve(activity) != null) return true;
         if (!activity.isFinishing() && !activity.isDestroyed()) {
             try {
                 boolean vietnamese = ZaloEnv.isVietnamese(activity);
                 new AlertDialog.Builder(activity)
                     .setTitle(vietnamese ? "Cần bật microG" : "microG required")
                     .setMessage(vietnamese
-                        ? "Để sao lưu và khôi phục Google Drive, hãy cài hoặc bật Morphe MicroG 8 hoặc microG-RE 7.6."
-                        : "Install or enable Morphe MicroG 8 or legacy microG-RE 7.6 to use Google Drive backup and restore.")
+                        ? "Cài hoặc bật bản microG đã chọn, hoặc chọn Tự động trong Aqua Settings → Sao lưu ảnh Google Drive."
+                        : "Install or enable the selected microG, or choose Automatic in Aqua Settings → Google Drive photo backup.")
                     .setNegativeButton(vietnamese ? "Hủy" : "Cancel", null)
                     .setPositiveButton(vietnamese ? "Cài đặt" : "Install", (dialog, which) ->
                         Browser.open(activity, "https://morphe.software/microg"))

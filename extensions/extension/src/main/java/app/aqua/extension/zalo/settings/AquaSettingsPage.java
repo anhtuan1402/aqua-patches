@@ -1,6 +1,7 @@
 package app.aqua.extension.zalo.settings;
 
 import android.app.Activity;
+import app.aqua.extension.zalo.backup.DriveConnection;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -64,6 +65,7 @@ public final class AquaSettingsPage {
     static final int FEATURE_FOLDABLE_TWO_COLUMN = 1 << 18;
     static final int FEATURE_APP_ICON = 1 << 19;
     static final int FEATURE_CALL_RECORDING = 1 << 20;
+    static final int FEATURE_DRIVE_BACKUP = 1 << 21;
 
     static void attach(View root, View anchor, int feature) {
         try {
@@ -560,6 +562,22 @@ public final class AquaSettingsPage {
                     }
                 );
             }
+        }
+
+        if ((features & FEATURE_DRIVE_BACKUP) != 0) {
+            ZaloUi.addGroup(list, context, vietnamese ? "Sao lưu ảnh Google Drive" : "Google Drive photo backup",
+                darkMode, !firstGroup);
+            firstGroup = false;
+            ZaloUi.optionRow(list, context, "microG", "tune",
+                new String[]{vietnamese ? "Tự động" : "Automatic", "Morphe MicroG 8+", "microG-RE 7.6"},
+                DriveConnection.mode(context), darkMode, nativeTitle,
+                selected -> DriveConnection.select(context, selected, vietnamese));
+            ZaloUi.navigationRow(list, context,
+                vietnamese ? "Trạng thái kết nối Drive" : "Drive connection status", "download",
+                darkMode, nativeTitle, view -> {
+                    Activity act = ZaloEnv.activityOf(view.getContext());
+                    if (act != null) DriveConnection.show(act, vietnamese);
+                });
         }
 
         if (hasUnlocked) {

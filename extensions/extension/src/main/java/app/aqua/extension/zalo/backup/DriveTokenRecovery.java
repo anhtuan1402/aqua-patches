@@ -119,7 +119,9 @@ public final class DriveTokenRecovery {
 
     private static void wakeMicroGIfStopped(Context context) {
         try {
-            if (context == null || isMainThread() || !isStopped(context, ZaloMicroGSupport.packageName())) return;
+            if (context == null || isMainThread()) return;
+            String provider = ZaloMicroGSupport.availablePackage(context);
+            if (provider == null || !isStopped(context, provider)) return;
             Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
             CountDownLatch connected = new CountDownLatch(1);
             ServiceConnection connection = new ServiceConnection() {
@@ -141,7 +143,7 @@ public final class DriveTokenRecovery {
                     connected.countDown();
                 }
             };
-            Intent intent = new Intent().setComponent(new ComponentName(ZaloMicroGSupport.packageName(), GET_TOKEN_SERVICE));
+            Intent intent = new Intent().setComponent(new ComponentName(provider, GET_TOKEN_SERVICE));
             try {
                 boolean bound = app.bindService(intent, connection, Context.BIND_AUTO_CREATE);
                 if (bound) connected.await(WAKE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
@@ -171,20 +173,37 @@ public final class DriveTokenRecovery {
     }
 
     public static Object refresh(Object useCase, Object request) throws Throwable {
-        Object result = invoke(useCase, request);
+        Context context = ZaloMicroGSupport.context();
+        String provider = ZaloMicroGSupport.availablePackage(context);
+        Object result;
+        try {
+            result = invoke(useCase, request);
+        } catch (Throwable failure) {
+            DriveConnection.record(context, provider, DriveConnection.ERROR);
+            throw failure;
+        }
         try {
             int state = intField(result, -1);
             boolean failed = state > STATE_OK && state != STATE_NEEDS_USER;
-            if (failed && !isMainThread()) {
+            if (failed && provider != null && !isMainThread()) {
                 for (long delay : RETRY_DELAYS_MS) {
                     Object retryRequest = forcedRequest(request, result, state);
                     if (retryRequest == null) break;
-                    Thread.sleep(delay);
-                    result = invoke(useCase, retryRequest);
+                    if (!DriveConnection.waitForRetry(context, delay)) break;
+                    // Never reuse a pending request with a different microG installation.
+                    if (!provider.equals(ZaloMicroGSupport.availablePackage(context))) break;
+                    try {
+                        result = invoke(useCase, retryRequest);
+                    } catch (Throwable failure) {
+                        DriveConnection.record(context, provider, DriveConnection.ERROR);
+                        throw failure;
+                    }
                     state = intField(result, -1);
                     if (state == STATE_OK || state == STATE_NEEDS_USER) break;
                 }
             }
+            DriveConnection.record(context, provider, state == STATE_OK ? DriveConnection.OK
+                : state == STATE_NEEDS_USER ? DriveConnection.CONSENT : DriveConnection.ERROR);
             if (state == STATE_OK) {
                 cancelConsentNotification();
             } else if (state == STATE_NEEDS_USER) {
@@ -195,6 +214,7 @@ public final class DriveTokenRecovery {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException | ReflectiveOperationException e) {
+            DriveConnection.record(context, provider, DriveConnection.ERROR);
             Log.w(TAG, "Drive token recovery skipped", e);
         }
         return result;
@@ -303,11 +323,13 @@ public final class DriveTokenRecovery {
     private static void notifyMicroGStoppedIfNeeded() {
         try {
             Context context = ZaloEnv.appContext();
-            if (context == null || !isStopped(context, ZaloMicroGSupport.packageName())) return;
+            if (context == null) return;
+            String provider = ZaloMicroGSupport.availablePackage(context);
+            if (provider == null || !isStopped(context, provider)) return;
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             long now = System.currentTimeMillis();
             if (now - prefs.getLong(KEY_LAST_STOPPED_NOTIFIED, 0L) < NOTIFY_INTERVAL_MS) return;
-            Intent open = context.getPackageManager().getLaunchIntentForPackage(ZaloMicroGSupport.packageName());
+            Intent open = context.getPackageManager().getLaunchIntentForPackage(provider);
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (open == null || manager == null) return;
             boolean vietnamese = ZaloEnv.isVietnamese(context);

@@ -216,6 +216,7 @@ val driveBackupMicroGPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
+        attachAquaSettings("attachDriveBackup")
         check(BackupConfiguration.matchAll(1..1).size == 1)
         check(BackupEligibility.matchAll(1..1).size == 1)
         enableDriveMediaBackup(BackupConfiguration.method)
