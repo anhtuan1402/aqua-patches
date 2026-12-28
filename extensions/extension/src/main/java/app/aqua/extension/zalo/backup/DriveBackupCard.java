@@ -84,7 +84,8 @@ public final class DriveBackupCard {
             SpannableStringBuilder line = new SpannableStringBuilder(original);
             line.append("  ·  ");
             int start = line.length();
-            line.append(vi ? "Kiểm tra" : "Check");
+            if (DriveTransfer.available()) line.append(vi ? "Sao lưu" : "Backup");
+            else line.append(vi ? "Kiểm tra" : "Check");
             line.setSpan(new StyleSpan(Typeface.BOLD), start, line.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             line.setSpan(new UnderlineSpan(), start, line.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             // Keep the full count visible even when the native row is narrow.
@@ -94,7 +95,7 @@ public final class DriveBackupCard {
             }
             label.setOnClickListener(v -> {
                 if (!activity.isFinishing() && !activity.isDestroyed()) {
-                    DriveConnection.show(activity, vi, summary);
+                    DriveConnection.show(activity, vi, summary, label);
                 }
             });
             // The same view can later display a different count, progress or a completed backup.

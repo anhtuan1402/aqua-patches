@@ -5,8 +5,6 @@ package app.aqua.patches.zalo
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
-import app.morphe.patcher.fieldAccess
-import app.morphe.patcher.methodCall
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.document
@@ -29,20 +27,65 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import org.w3c.dom.Element
 
+private const val TRANSFER = "Lapp/aqua/extension/zalo/backup/DriveTransfer;"
+private val driveTargets = app.morphe.patcher.patch.Compatibility(
+    name = "Zalo", packageName = "com.zing.zalo", apkFileType = app.morphe.patcher.patch.ApkFileType.APKM,
+    appIconColor = 0x0068FF,
+    targets = listOf(app.morphe.patcher.patch.AppTarget(version = "26.12.02.r1")) + COMPATIBILITY_ZALO.targets,
+)
+
+// Optional bindings for the 26.12.02.r1 layout. Check the call sites, not just obfuscated names.
+private fun wireTransfer(owner: ClassDef, mutable: () -> Iterable<MutableMethod>) {
+    fun edit(method: Method, index: Int, call: String) {
+        mutable().single { it.name == method.name && it.parameterTypes == method.parameterTypes &&
+            it.returnType == method.returnType }.addInstructions(index, "invoke-static $call")
+    }
+    for (source in owner.methods) {
+        val code = source.implementation?.instructions?.toList() ?: continue
+        fun ref(i: Int) = (code.getOrNull(i) as? ReferenceInstruction)?.reference?.toString()
+        fun find(s: String) = code.indices.singleOrNull { ref(it) == s } ?: -1
+        when (owner.type) {
+            "Lg11;" -> {
+                if (source.name != "D" || source.parameterTypes.isNotEmpty() ||
+                    find("NEED_SHOW_SCREEN_EMPTY_BACKUP_INFO_${'$'}{UserID}") < 0) continue
+                if (owner.methods.none { it.name == "W" && it.parameterTypes == listOf("I") &&
+                        it.invokes { call -> call.definingClass == "Lg11;" && call.name == "X" } } ||
+                    owner.methods.none { it.name == "O" && it.returnType == "Z" &&
+                        it.invokes { call -> call.definingClass == "Lz71;" && call.name == "m" } }) continue
+                edit(source, 0, "{p0}, $TRANSFER->attach(Ljava/lang/Object;)V")
+            }
+            "Lgak;" -> {
+                val i = find("Li1y;->q(II)I")
+                val call = code.getOrNull(i) as? FiveRegisterInstruction ?: continue
+                if (source.name == "M" && source.parameterTypes == listOf("J", "J") &&
+                    ref(i + 2) == "Lwc8;->a(II)V" && call.registerCount == 2) {
+                    edit(source, i, "{v${call.registerD}}, $TRANSFER->progress(I)V")
+                }
+            }
+            "Lmlq;" -> {
+                val flag = find("Lqoq;->k:Z")
+                if (source.name == "d" && flag >= 0 && code[flag].opcode == Opcode.IPUT_BOOLEAN &&
+                    find("validToSyncMedia(): isSameAccount=") >= 0) {
+                    val value = (code[flag] as OneRegisterInstruction).registerA
+                    edit(source, flag + 1, "{v$value}, $TRANSFER->media(Z)V")
+                }
+                val sync = find("Lw5d;->f(Lqoq;Lilq;)V")
+                val error = find("Lcom/zing/zalo/backuprestore/media/exception/BackupRestoreMediaException;->b:I")
+                if (source.name == "y" && sync > 0 && error > sync && code[error].opcode == Opcode.IGET) {
+                    val value = (code[error] as OneRegisterInstruction).registerA
+                    edit(source, error + 1, "{v$value}, $TRANSFER->failure(I)V")
+                    edit(source, sync + 1, "{}, $TRANSFER->returned()V")
+                    edit(source, sync, "{}, $TRANSFER->syncing()V")
+                }
+            }
+        }
+    }
+}
+
 private object BackupConfiguration : Fingerprint(
     returnType = "V",
     parameters = listOf("Lorg/json/JSONObject;", "Lorg/json/JSONObject;", "Lorg/json/JSONObject;", "Z"),
     filters = listOf(string("ENABLE_BACKUP_MEDIA")),
-)
-
-private object BackupEligibility : Fingerprint(
-    returnType = "Z",
-    parameters = listOf("Lcom/zing/zalo/data/backuprestore/model/TargetBackupInfo;"),
-    filters = listOf(
-        methodCall(definingClass = "Landroid/text/TextUtils;", name = "isEmpty"),
-        fieldAccess(definingClass = "Landroid/util/Patterns;", name = "EMAIL_ADDRESS"),
-        methodCall(definingClass = "Ljava/util/regex/Matcher;", name = "matches"),
-    ),
 )
 
 private object GoogleAuthTokenService : Fingerprint(
@@ -132,7 +175,7 @@ private const val STOCK_ZALO_CERT =
         "12702c70524324a611424c69c4d3e43a2756551eec5f4e4de966331194c74484a1"
 
 private val driveMicroGManifest = patch {
-    compatibleWith(COMPATIBILITY_ZALO)
+    compatibleWith(driveTargets)
 
     execute {
         document("AndroidManifest.xml").use { document ->
@@ -215,24 +258,15 @@ val driveBackupMicroGPatch = patch(
     description = "Enable Google Drive photo backup with Morphe MicroG 8 or legacy microG-RE 7.6.",
     default = true,
 ) {
-    compatibleWith(COMPATIBILITY_ZALO)
+    compatibleWith(driveTargets)
     dependsOn(nativeSignaturePatch, driveMicroGManifest, browserQueriesPatch)
     extendWith("extensions/extension.mpe")
 
     execute {
         attachAquaSettings("attachDriveBackup")
         check(BackupConfiguration.matchAll(1..1).size == 1)
-        check(BackupEligibility.matchAll(1..1).size == 1)
         enableDriveMediaBackup(BackupConfiguration.method)
-
-        val eligibility = BackupEligibility.method
-        check((eligibility.implementation?.registerCount ?: 0) >= 1)
-        check(eligibility.implementation!!.tryBlocks.isEmpty())
-        repeat(eligibility.implementation!!.instructions.size) {
-            eligibility.implementation!!.removeInstruction(0)
-        }
-        eligibility.addInstructions(0, "const/4 v0, 0x1\nreturn v0")
-
+        // Preserve Zalo's validation of the prior backup target, including the first-backup case.
         check(GoogleAuthTokenService.matchAll(1..1).size == 1)
         check(GoogleAccountIdProvider.matchAll(1..1).size == 1)
         check(DriveTokenRefresher.matchAll(1..1).size == 1)
@@ -266,6 +300,9 @@ val driveBackupMicroGPatch = patch(
         val counts = mutableMapOf("binding" to 0, "type" to 0, "picker" to 0, "refresh" to 0, "result" to 0, "launch" to 0)
         var refreshMethodName: String? = null
         classDefForEach { classDef ->
+            if (classDef.type == "Lg11;" || classDef.type == "Lgak;" || classDef.type == "Lmlq;") {
+                wireTransfer(classDef) { mutableClassDefBy(classDef).methods }
+            }
             // Account views also render backup status. Apply both edits in one reverse
             // pass so added diagnostics never shift the original account-hook indices.
             val backupUi = classDef.type.startsWith("Lcom/zing/zalo/ui/backuprestore/")

@@ -53,7 +53,7 @@ public final class DriveConnection {
             && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
 
-    private static int network(Context c) {
+    static int network(Context c) {
         if (c == null || Build.VERSION.SDK_INT < 23) return UNKNOWN;
         try {
             ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
@@ -116,10 +116,10 @@ public final class DriveConnection {
     }
 
     public static void show(Activity a, boolean vi) {
-        show(a, vi, null);
+        show(a, vi, null, null);
     }
 
-    static void show(Activity a, boolean vi, String pending) {
+    static void show(Activity a, boolean vi, String pending, android.widget.TextView label) {
         String provider = ZaloMicroGSupport.availablePackage(a);
         int net = network(a);
         String internet = net == OK ? (vi ? "Đã kết nối Internet" : "Internet available")
@@ -145,10 +145,16 @@ public final class DriveConnection {
                 + "\n" + (vi ? "Xác thực thành công gần nhất: " : "Last authorized: ")
                 + time(p.getLong(provider + ".ok", 0), vi);
         }
+        boolean manual = pending != null && label != null && provider != null && DriveTransfer.available();
         if (pending != null) {
             body = pending + "\n\n" + body;
-            body += vi ? "\n\nXác thực thành công chưa có nghĩa là ảnh đã tải lên. Nhấn mũi tên ở mục Sao lưu ảnh vào Google Drive để kiểm tra tài khoản và quyền truy cập."
-                : "\n\nAuthorization does not confirm upload. Open the Google Drive photo backup arrow to check account and access.";
+            if (manual) {
+                body += vi ? "\n\nZalo sao lưu chung tin nhắn và ảnh đủ điều kiện. Giữ hộp thoại mở để xem tiến độ và thử lại một lần nếu lỗi mạng."
+                    : "\n\nZalo backs up messages and eligible photos together. Keep this dialog open for progress and one network retry.";
+            } else if (provider != null) {
+                body += vi ? "\n\nMở lại từ trang Sao lưu tin nhắn. Nếu vẫn thiếu nút, hãy dùng Sao lưu của Zalo."
+                    : "\n\nReopen from message backup. If unavailable, use Zalo’s backup button.";
+            }
         } else {
             body += vi ? "\n\nXem tiến độ sao lưu ảnh trong Sao lưu và khôi phục của Zalo."
                 : "\n\nSee Zalo Backup and Restore for photo backup progress.";
@@ -169,6 +175,8 @@ public final class DriveConnection {
                         })
                     .setNegativeButton(vi ? "Hủy" : "Cancel", null).show());
         }
-        dialog.show();
+        if (manual) dialog.setNeutralButton(vi ? "Sao lưu ảnh ngay" : "Back up photos now", null);
+        AlertDialog shown = dialog.show();
+        if (manual) DriveTransfer.watch(shown, a, label, vi, body);
     }
 }
