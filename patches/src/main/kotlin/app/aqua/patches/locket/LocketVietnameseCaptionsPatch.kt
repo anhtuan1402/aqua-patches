@@ -95,13 +95,51 @@ private fun captionBody() = buildString {
         appendLine("invoke-direct {v1, v2, v0}, $SECTION")
         appendLine("invoke-virtual {p0, v1}, $LIST->add(Ljava/lang/Object;)Z")
     }
-    appendLine("return-void")
+    // Build custom options using the same factory. The loop uses v7..v10 for
+    // the options array, index, length and current row. p0 is v11.
+    appendLine("""
+        new-instance v0, $LIST
+        invoke-direct {v0}, $LIST-><init>()V
+        invoke-static {}, $LOCKET_EXT/settings/CaptionStudio;->options()[[Ljava/lang/String;
+        move-result-object v7
+        const/4 v8, 0x0
+        array-length v9, v7
+        :studio_next
+        if-ge v8, v9, :studio_done
+        aget-object v10, v7, v8
+        const/4 v6, 0x0
+        aget-object v1, v10, v6
+        const/4 v6, 0x1
+        aget-object v2, v10, v6
+        const/4 v6, 0x2
+        aget-object v3, v10, v6
+        const/4 v6, 0x3
+        aget-object v4, v10, v6
+        const/4 v6, 0x4
+        aget-object v5, v10, v6
+        filled-new-array {v4, v5}, [Ljava/lang/String;
+        move-result-object v4
+        invoke-static {v4}, Ljava/util/Arrays;->asList([Ljava/lang/Object;)Ljava/util/List;
+        move-result-object v4
+        const-string v5, "#FFFFFFE6"
+        invoke-static {v1, v2, v3, v4, v5}, $FACTORY
+        move-result-object v6
+        invoke-virtual {v0, v6}, $LIST->add(Ljava/lang/Object;)Z
+        add-int/lit8 v8, v8, 0x1
+        goto :studio_next
+        :studio_done
+        new-instance v1, Lqf2;
+        const-string v2, "Của tôi"
+        invoke-direct {v1, v2, v0}, $SECTION
+        invoke-virtual {p0, v1}, $LIST->add(Ljava/lang/Object;)Z
+        return-void
+    """.trimIndent())
 }
 
 @Suppress("unused")
 val locketVietnameseCaptionsPatch = patch(
     name = "Vietnamese photo captions",
-    description = "Adds 30 Vietnamese captions with emoji and gradient backgrounds to the native post-capture picker.",
+    description = "Adds Caption Studio with personal notes, gradients, dates, battery, music settings and 30 Vietnamese captions.",
     default = true,
 ) {
     compatibleWith(Compatibility(
@@ -111,7 +149,10 @@ val locketVietnameseCaptionsPatch = patch(
         appIconColor = 0xFFB000,
         targets = listOf(COMPATIBILITY_LOCKET.targets.single { it.version == "2.6.2" }),
     ))
+    dependsOn(locketSettingsCorePatch)
+    extendWith("extensions/extension.mpe")
     execute {
+        registerLocketSetting("captionPatchRegistered")
         val owner = mutableClassDefBy("Lfc2;")
         val method = owner.methods.single { it.name == "invokeSuspend" }
         val code = method.implementation!!.instructions.toList()
@@ -131,7 +172,7 @@ val locketVietnameseCaptionsPatch = patch(
         val helper = MutableMethod(ImmutableMethod(
             owner.type, APPEND, listOf(ImmutableMethodParameter(LIST, null, null)), "V",
             AccessFlags.PRIVATE.value or AccessFlags.STATIC.value, null, null,
-            ImmutableMethodImplementation(8, emptyList(), null, null),
+            ImmutableMethodImplementation(12, emptyList(), null, null),
         )).apply { addInstructions(0, captionBody()) }
         owner.methods.add(helper)
         owner.directMethods.add(helper)
