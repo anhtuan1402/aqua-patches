@@ -239,6 +239,25 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(ver, "26.12.02.r1")
         self.assertEqual(link, "https://example.com/2")
 
+    def test_archive_supports_arm64(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            armv7 = root / "v7.xapk"
+            with zipfile.ZipFile(armv7, "w") as zf:
+                zf.writestr("com.zing.zalo.apk", b"x")
+                zf.writestr("config.armeabi_v7a.apk", b"x")
+            arm64 = root / "v8.xapk"
+            with zipfile.ZipFile(arm64, "w") as zf:
+                zf.writestr("com.zing.zalo.apk", b"x")
+                zf.writestr("config.arm64_v8a.apk", b"x")
+            universal = root / "univ.apk"
+            with zipfile.ZipFile(universal, "w") as zf:
+                zf.writestr("classes.dex", b"x")
+            self.assertFalse(tracker._archive_supports_arm64(armv7))
+            self.assertTrue(tracker._archive_supports_arm64(arm64))
+            self.assertTrue(tracker._archive_supports_arm64(universal))
+
 
 if __name__ == "__main__":
     unittest.main()

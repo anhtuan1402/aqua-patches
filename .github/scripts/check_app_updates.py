@@ -26,6 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -482,6 +483,20 @@ def _decode_pureapk_fn(url_str: str) -> str:
         return ""
 
 
+def _archive_supports_arm64(archive_path: Path) -> bool:
+    """Return False only when the archive explicitly ships armeabi-v7a without arm64-v8a."""
+    try:
+        with zipfile.ZipFile(archive_path) as zf:
+            names = [n.lower() for n in zf.namelist()]
+    except Exception:
+        return False
+    has_arm64 = any("arm64" in n for n in names)
+    if has_arm64:
+        return True
+    has_armv7 = any("armeabi" in n for n in names)
+    return not has_armv7
+
+
 def download_from_apkpure_v3(
     pkg: str,
     target_ver: str,
@@ -503,9 +518,13 @@ def download_from_apkpure_v3(
         return None, f"api.pureapk.com failed: {short_error(str(exc))}"
 
     candidates: list[tuple[tuple, str, str]] = []
+    seen_urls: set[str] = set()
     target_norm = normalize_version(target_ver) if target_ver else ""
     for m in re.finditer(rb"https://download\.pureapk\.com/b/(?:XAPK|APK)/[A-Za-z0-9._:/?=&%-]+", raw):
         us = m.group(0).decode("ascii", "ignore")
+        if us in seen_urls:
+            continue
+        seen_urls.add(us)
         fn = _decode_pureapk_fn(us)
         if not fn or PRE_RELEASE_RE.search(fn):
             continue
@@ -524,12 +543,13 @@ def download_from_apkpure_v3(
 
     candidates.sort(key=lambda c: c[0], reverse=True)
     last_err = ""
-    # Try up to top 3 matching signed URLs
-    for _, fn, dl_url in candidates[:3]:
+    fallback: tuple[Path, str] | None = None
+    # Try up to top 6 matching signed URLs so an armeabi-v7a split listed first does not hide arm64-v8a.
+    for idx, (_, fn, dl_url) in enumerate(candidates[:6]):
         ext = Path(fn).suffix.lower()
         if ext not in {".apk", ".xapk", ".apkm", ".apks"}:
             ext = ".xapk"
-        dest = dl_dir / f"{pkg}{ext}"
+        dest = dl_dir / f"{pkg}_cand{idx}{ext}"
         try:
             req = urllib.request.Request(dl_url, headers={"User-Agent": headers["User-Agent"]})
             with urllib.request.urlopen(req, timeout=300) as resp:
@@ -544,10 +564,24 @@ def download_from_apkpure_v3(
                     dest.unlink(missing_ok=True)
                     last_err = f"{fn}: not a valid APK/XAPK archive"
                     continue
-            return dest, fn
+            if _archive_supports_arm64(dest):
+                final_dest = dl_dir / f"{pkg}{ext}"
+                if fallback is not None:
+                    fallback[0].unlink(missing_ok=True)
+                dest.replace(final_dest)
+                return final_dest, fn
+            if fallback is None:
+                fallback = (dest, fn)
+            else:
+                dest.unlink(missing_ok=True)
+            last_err = f"{fn}: armeabi-v7a only"
         except Exception as exc:
             dest.unlink(missing_ok=True)
             last_err = f"{fn}: {short_error(str(exc))}"
+    if fallback is not None:
+        final_dest = dl_dir / f"{pkg}{fallback[0].suffix}"
+        fallback[0].replace(final_dest)
+        return final_dest, fallback[1]
     return None, last_err or "APKPure v3 download failed."
 
 
