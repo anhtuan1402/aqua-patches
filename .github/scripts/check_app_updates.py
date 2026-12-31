@@ -119,7 +119,11 @@ HTTP_HEADERS = {
 }
 
 PRE_RELEASE_RE = re.compile(r"\b(beta|alpha|rc|canary|preview|dev)\b", re.IGNORECASE)
-VERSION_TOKEN_RE = re.compile(r"\b(\d+(?:\.\d+)+(?:-[0-9A-Za-z._-]+)?)\b")
+REVISION_SUFFIX_RE = re.compile(r"\.r(\d+)(?=[-_\s]|$)", re.IGNORECASE)
+VERSION_TOKEN_RE = re.compile(
+    r"\b(\d+(?:\.\d+)+(?:\.r\d+)?(?:-[0-9A-Za-z._-]+)?)\b",
+    re.IGNORECASE,
+)
 
 
 PATCHES_DIR = Path("patches/src/main/kotlin/app/aqua/patches")
@@ -171,7 +175,7 @@ def parse_supported_apps(repo_root: Path) -> list[dict]:
                     "package": pkg,
                     "constants_file": str(rel_path),
                     "supported_versions": versions,
-                    "latest_supported": max(versions, key=version_tuple) if versions else "",
+                    "latest_supported": max(versions, key=version_sort_key) if versions else "",
                 }
             )
 
@@ -197,6 +201,15 @@ def version_tuple(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in m.group(1).split("."))
 
 
+def revision_number(version: str) -> int:
+    m = REVISION_SUFFIX_RE.search(version.strip())
+    return int(m.group(1)) if m else 0
+
+
+def version_sort_key(version: str) -> tuple[tuple[int, ...], int]:
+    return (version_tuple(version), revision_number(version))
+
+
 def is_newer(candidate: str, current: str) -> bool:
     if not candidate:
         return False
@@ -207,7 +220,9 @@ def is_newer(candidate: str, current: str) -> bool:
     max_len = max(len(cand_t), len(curr_t))
     cand_pad = cand_t + (0,) * (max_len - len(cand_t))
     curr_pad = curr_t + (0,) * (max_len - len(curr_t))
-    return cand_pad > curr_pad
+    if cand_pad != curr_pad:
+        return cand_pad > curr_pad
+    return revision_number(candidate) > revision_number(current)
 
 
 def http_get(url: str, timeout: int = 15, extra_headers: dict | None = None) -> bytes:
@@ -225,7 +240,7 @@ def fetch_from_apkmirror_rss(pkg: str) -> tuple[str | None, str | None]:
         return None, None
     data = http_get(feed_url, timeout=15)
     root = ET.fromstring(data)
-    candidates: list[tuple[tuple[int, ...], str, str]] = []
+    candidates: list[tuple[tuple[tuple[int, ...], int], str, str]] = []
     for item in root.findall(".//item"):
         title = (item.findtext("title") or "").strip()
         link = (item.findtext("link") or "").strip()
@@ -235,7 +250,7 @@ def fetch_from_apkmirror_rss(pkg: str) -> tuple[str | None, str | None]:
         if not m:
             continue
         ver = m.group(1)
-        candidates.append((version_tuple(ver), ver, link))
+        candidates.append((version_sort_key(ver), ver, link))
     if not candidates:
         return None, None
     candidates.sort(key=lambda x: x[0], reverse=True)
@@ -246,10 +261,10 @@ def fetch_from_apkmirror_rss(pkg: str) -> tuple[str | None, str | None]:
 def fetch_from_google_play(pkg: str) -> tuple[str | None, str | None]:
     url = f"https://play.google.com/store/apps/details?id={urllib.parse.quote(pkg)}&hl=en&gl=US"
     html = http_get(url, timeout=15).decode("utf-8", "ignore")
-    matches = re.findall(r'\[\[\["(\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z._-]+)?)"\]\]', html)
+    matches = re.findall(r'\[\[\["(\d+\.\d+(?:\.\d+)*(?:\.r\d+)?(?:-[0-9A-Za-z._-]+)?)"\]\]', html, re.IGNORECASE)
     filtered = [m for m in matches if not PRE_RELEASE_RE.search(m)]
     if filtered:
-        return max(filtered, key=version_tuple), url
+        return max(filtered, key=version_sort_key), url
     return None, None
 
 
@@ -264,7 +279,7 @@ def fetch_from_apkpure_api(pkg: str, supported: str = "") -> tuple[str | None, s
     raw = http_get(url, timeout=15, extra_headers=headers).decode("latin1")
     matches: list[str] = []
     sup_t = version_tuple(supported) if supported else ()
-    for m in re.finditer(r"(\d+(?:\.\d+)+(?:-[0-9A-Za-z._-]+)?)", raw):
+    for m in re.finditer(r"(\d+(?:\.\d+)+(?:\.r\d+)?(?:-[0-9A-Za-z._-]+)?)", raw, re.IGNORECASE):
         ver = m.group(1)
         if PRE_RELEASE_RE.search(ver):
             continue
@@ -278,7 +293,7 @@ def fetch_from_apkpure_api(pkg: str, supported: str = "") -> tuple[str | None, s
     if not matches:
         return None, None
     matches.sort(
-        key=lambda v: (version_tuple(v), 1 if "arm64-v8a" in v else 0, len(v)),
+        key=lambda v: (version_sort_key(v), 1 if "arm64-v8a" in v else 0, len(v)),
         reverse=True,
     )
     return matches[0], APKPURE_PAGES.get(pkg, f"https://apkpure.com/{pkg}")
@@ -307,7 +322,7 @@ def fetch_from_apkcube(pkg: str) -> tuple[str | None, str | None]:
             ver_m = VERSION_TOKEN_RE.search(title)
             if ver_m:
                 return ver_m.group(1), url
-    ver_m = re.search(r"\b(\d+\.\d+(?:\.\d+)+)\s+APK\s+Download\b", html, re.IGNORECASE)
+    ver_m = re.search(r"\b(\d+\.\d+(?:\.\d+)+(?:\.r\d+)?)\s+APK\s+Download\b", html, re.IGNORECASE)
     if ver_m:
         return ver_m.group(1), url
     return None, None
@@ -334,7 +349,7 @@ def fetch_best_version(pkg: str, supported: str, debug: bool = False) -> tuple[s
 
     results.sort(
         key=lambda r: (
-            version_tuple(r[0]),
+            version_sort_key(r[0]),
             1 if r[1] == "APKMirror" else 0,
             1 if "arm64-v8a" in r[0] else 0,
             len(r[0]),
@@ -494,14 +509,14 @@ def download_from_apkpure_v3(
         fn = _decode_pureapk_fn(us)
         if not fn or PRE_RELEASE_RE.search(fn):
             continue
-        ver_m = re.search(r"_v(\d+(?:\.\d+)+(?:-[0-9A-Za-z._-]+)?)", fn)
+        ver_m = re.search(r"_v(\d+(?:\.\d+)+(?:\.r\d+)?(?:-[0-9A-Za-z._-]+)?)", fn, re.IGNORECASE)
         ver = ver_m.group(1) if ver_m else ""
         if not ver or not is_newer(ver, supported):
             continue
         is_exact = 1 if (target_norm and normalize_version(ver) == target_norm) else 0
         is_arm64 = 1 if ("arm64-v8a" in fn or "armeabi-v7a" not in fn) else 0
         is_xapk = 1 if fn.lower().endswith(".xapk") else 0
-        score = (is_exact, version_tuple(ver), is_arm64, is_xapk)
+        score = (is_exact, version_sort_key(ver), is_arm64, is_xapk)
         candidates.append((score, fn, us))
 
     if not candidates:
@@ -1245,7 +1260,7 @@ def prune_resolved_issue_comments(
                 # App was removed from repo -> resolved.
                 continue
             supported = row.get("supported") or ""
-            is_fixed = bool(supported) and version_tuple(supported) >= version_tuple(target_ver)
+            is_fixed = bool(supported) and not is_newer(target_ver, supported)
             is_superseded = latest_idx_for_app.get(app_name, p_idx) > p_idx
             if not (is_fixed or is_superseded):
                 all_resolved = False
