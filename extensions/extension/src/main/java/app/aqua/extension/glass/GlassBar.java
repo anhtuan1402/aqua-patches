@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
@@ -1256,6 +1257,34 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
 
     // ------------------------------------------------------------------ per-frame sync
 
+    // Fragment callbacks and pre-draw both run on the UI thread. A destroyed
+    // viewer must not retain its Activity, even across configuration changes.
+    private static final WeakHashMap<View, Boolean> viewers = new WeakHashMap<>();
+    private final Rect viewerBounds = new Rect();
+
+    public static void trackViewer(View view) {
+        if (view != null) viewers.put(view, Boolean.TRUE);
+    }
+
+    private boolean viewerCoversDock() {
+        if (viewers.isEmpty()) return false;
+        int width = decor.getWidth();
+        int height = decor.getHeight();
+        int centerY = height - dockBottomMargin() - dp(23);
+        for (View view : viewers.keySet()) {
+            if (view == null || !view.isShown() || view.getRootView() != decor.getRootView()
+                    || !view.getGlobalVisibleRect(viewerBounds)) continue;
+            if (viewerBounds.width() < width * 0.8f || viewerBounds.height() < height * 0.7f
+                    || !viewerBounds.contains(width / 2, centerY)) continue;
+            View parent = view;
+            while (parent.getAlpha() > 0.01f) {
+                if (!(parent.getParent() instanceof View)) return true;
+                parent = (View) parent.getParent();
+            }
+        }
+        return false;
+    }
+
     private void frame() {
         if (src == null || !src.attached()) {
             if (!rebind()) {
@@ -1309,6 +1338,10 @@ public final class GlassBar implements ViewTreeObserver.OnPreDrawListener {
             resetScrollTracking();
         }
 
+        if (appBarActive && viewerCoversDock()) {
+            hideDock();
+            return;
+        }
         if (appBarActive) {
             if (now - lastCoverCheckMs >= 120L) {
                 lastCoverCheckMs = now;
