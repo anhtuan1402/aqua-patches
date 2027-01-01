@@ -37,7 +37,12 @@ private const val HIDES_EDGE_HELPER = "aquaHidesEdge"
 private const val HIDES_EDGE_SIG = "$FEED_UNIT_EDGE->$HIDES_EDGE_HELPER($FEED_UNIT_EDGE)Z"
 private const val POOL_NO_AD = "-WVCDF-NO-AD"
 private const val FB_SHORTS_POOL = "FBShortsSponsoredPool."
-private const val SHOULD_HIDE_ADS = "$FB_FEED->shouldHideAds()Z"
+private const val HIDE_FEED_ADS = "$FB_FEED->shouldHideFeedAds()Z"
+private const val HIDE_PROFILE_ADS = "$FB_FEED->shouldHideProfileAds()Z"
+private const val HIDE_STORY_ADS = "$FB_FEED->shouldHideStoryAds()Z"
+private const val HIDE_REELS_ADS = "$FB_FEED->shouldHideReelsAds()Z"
+private const val HIDE_WATCH_ADS = "$FB_FEED->shouldHideWatchAds()Z"
+private const val HIDE_BREAK_ADS = "$FB_FEED->shouldHideBreakAds()Z"
 
 internal object FbAddNewEdgeToCollectionFingerprint : Fingerprint(
     name = "addNewEdgeToCollection",
@@ -203,9 +208,9 @@ internal fun ensureFacebookFeedEdgeFilterHook() {
     )
 }
 
-private fun MutableMethod.skipAdWhenEnabled(result: String = "const/4 v0, 0x0\nreturn-object v0") {
+private fun MutableMethod.skipAdWhenEnabled(gate: String, result: String = "const/4 v0, 0x0\nreturn-object v0") {
     if (implementation?.instructions?.any {
-            (it as? ReferenceInstruction)?.reference?.toString() == SHOULD_HIDE_ADS
+            (it as? ReferenceInstruction)?.reference?.toString() == gate
         } == true
     ) return
     if (localRegisterCount() < 1) {
@@ -215,7 +220,7 @@ private fun MutableMethod.skipAdWhenEnabled(result: String = "const/4 v0, 0x0\nr
     addInstructions(
         0,
         """
-            invoke-static {}, $SHOULD_HIDE_ADS
+            invoke-static {}, $gate
             move-result v0
             if-eqz v0, :pool_keep
             $result
@@ -237,6 +242,11 @@ private fun hookReelsAndVideoAdPools() {
             val pools = classDefByStrings(marker, StringComparisonType.EQUALS)
                 .filterNot { it.type.startsWith("Lapp/aqua/") }.toList()
             if (pools.isEmpty()) println("Aqua Facebook: no pool for $marker")
+            val gate = when (marker) {
+                FB_SHORTS_POOL, "FBShortsPromotionPool" -> HIDE_REELS_ADS
+                "FriendlyFeedSponsoredPool" -> HIDE_FEED_ADS
+                else -> HIDE_WATCH_ADS
+            }
             var matched = 0
             for (pool in pools) {
                 val candidates = mutableClassDefBy(pool.type).methods.filter { m ->
@@ -257,7 +267,7 @@ private fun hookReelsAndVideoAdPools() {
                             videoMethods.any { it.returnType == m.returnType })
                 }
                 for (target in targets) {
-                    target.skipAdWhenEnabled()
+                    target.skipAdWhenEnabled(gate)
                     matched++
                 }
             }
@@ -294,7 +304,7 @@ private fun hookStoryAndVideoBreaks() {
                             params.first() != session || !params[1].startsWith("L") ||
                             params.last() != immutableList || method.returnType != immutableList
                         ) continue
-                        method.skipAdWhenEnabled("return-object p3")
+                        method.skipAdWhenEnabled(HIDE_STORY_ADS, "return-object p3")
                     }
                     parser -> {
                         // The disk reader and all three network callbacks explicitly
@@ -302,7 +312,7 @@ private fun hookStoryAndVideoBreaks() {
                         if (params.size != 4 || params.last() != session ||
                             classDefByOrNull(method.returnType)?.superclass != "Lcom/facebook/stories/model/StoryBucket;"
                         ) continue
-                        method.skipAdWhenEnabled()
+                        method.skipAdWhenEnabled(HIDE_STORY_ADS)
                     }
                     else -> {
                         if (method.returnType != "V") continue
@@ -311,7 +321,7 @@ private fun hookStoryAndVideoBreaks() {
                         if (marker == cachedFetch &&
                             params != listOf(immutableList, "Ljava/lang/Boolean;", "Ljava/lang/Boolean;", "I")
                         ) continue
-                        method.skipAdWhenEnabled("return-void")
+                        method.skipAdWhenEnabled(if (marker == adBreak) HIDE_BREAK_ADS else HIDE_STORY_ADS, "return-void")
                     }
                 }
                 matched++
@@ -366,7 +376,7 @@ private fun hookProfileTimelineAds() {
             """
                 instance-of v$scratch, v$unit, $story
                 if-eqz v$scratch, :resume_profile
-                invoke-static {}, $SHOULD_HIDE_ADS
+                invoke-static {}, $HIDE_PROFILE_ADS
                 move-result v$scratch
                 if-eqz v$scratch, :resume_profile
                 move-object v$scratch, v$unit

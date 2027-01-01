@@ -120,6 +120,12 @@ public final class FacebookSettingsPage {
         return null;
     }
 
+    private static void addAdSwitch(LinearLayout card, Activity activity, boolean dark,
+                                    boolean divider, String key, String title, String summary) {
+        FacebookUi.addSwitchRow(card, activity, title, summary, FacebookPrefs.blockAds(activity, key),
+            dark, divider, checked -> FacebookPrefs.setBool(activity, key, checked));
+    }
+
     /** Opens the dedicated Aqua Settings dialog screen. */
     public static void showSettingsDialog(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
@@ -181,34 +187,50 @@ public final class FacebookSettingsPage {
                 FacebookUi.dp(activity, 36)
             );
 
-            // 1. Feed & Ad Blocker
+            if (FacebookSettings.hideAdsRegistered()) {
+                FacebookUi.addCategoryHeader(content, activity, vi ? "Chặn quảng cáo" : "Ad blocking", dark);
+                LinearLayout ads = FacebookUi.makeCard(activity, dark);
+                addAdSwitch(ads, activity, dark, false, FacebookPrefs.AD_FEED,
+                    vi ? "Bài tài trợ trên Bảng tin" : "Sponsored posts",
+                    vi ? "Ẩn từng bài được tài trợ trên Bảng tin." : "Hide individual sponsored posts in News Feed.");
+                addAdSwitch(ads, activity, dark, true, FacebookPrefs.AD_MULTI,
+                    vi ? "Cụm nhiều quảng cáo" : "Multi-Ads",
+                    vi ? "Ẩn nhóm quảng cáo xuất hiện cùng một lượt trên Bảng tin." : "Hide groups of ads shown together in News Feed.");
+                addAdSwitch(ads, activity, dark, true, FacebookPrefs.AD_PROFILE,
+                    vi ? "Trang cá nhân" : "Profiles",
+                    vi ? "Ẩn bài tài trợ xen giữa các bài trên trang cá nhân." : "Hide sponsored posts on profile timelines.");
+                addAdSwitch(ads, activity, dark, true, FacebookPrefs.AD_STORY,
+                    vi ? "Story" : "Stories",
+                    vi ? "Bỏ qua quảng cáo giữa các tin." : "Skip ads between stories.");
+                addAdSwitch(ads, activity, dark, true, FacebookPrefs.AD_REELS,
+                    vi ? "Reels" : "Reels",
+                    vi ? "Ẩn video tài trợ khi lướt Reels." : "Hide sponsored clips while browsing Reels.");
+                addAdSwitch(ads, activity, dark, true, FacebookPrefs.AD_WATCH,
+                    vi ? "Watch" : "Watch",
+                    vi ? "Ẩn video tài trợ trong danh sách video." : "Hide sponsored items in the video feed.");
+                addAdSwitch(ads, activity, dark, true, FacebookPrefs.AD_BREAK,
+                    vi ? "Quảng cáo chen ngang video" : "Video ad breaks",
+                    vi ? "Chặn lượt tải quảng cáo ngắt quãng khi phát video." : "Block requests for ad breaks during playback.");
+                content.addView(ads);
+            }
+
             if (FacebookSettings.hideAdsRegistered()
                 || FacebookSettings.disableAutoRefreshRegistered()) {
-                FacebookUi.addCategoryHeader(content, activity, vi ? "Bảng tin & Quảng cáo" : "Feed & Ad Blocker", dark);
+                FacebookUi.addCategoryHeader(content, activity, vi ? "Bảng tin" : "News Feed", dark);
                 LinearLayout card = FacebookUi.makeCard(activity, dark);
                 boolean first = true;
 
                 if (FacebookSettings.hideAdsRegistered()) {
                     FacebookUi.addSwitchRow(
                         card, activity,
-                        vi ? "Chặn bài quảng cáo (Sponsored)" : "Block Sponsored ads",
-                        vi ? "Lọc bài Được tài trợ và Multi-Ads khỏi Bảng tin."
-                            : "Filter Sponsored posts and Multi-Ads from News Feed.",
-                        FacebookPrefs.bool(activity, FacebookPrefs.HIDE_FEED_ADS, FacebookPrefs.DEFAULT_HIDE_FEED_ADS),
-                        dark, !first,
-                        checked -> FacebookPrefs.setBool(activity, FacebookPrefs.HIDE_FEED_ADS, checked)
-                    );
-                    first = false;
-
-                    FacebookUi.addSwitchRow(
-                        card, activity,
-                        vi ? "Ẩn gợi ý rác (PYMK, Trang gợi ý)" : "Hide suggestions (PYMK, Pages)",
+                        vi ? "Ẩn gợi ý" : "Hide suggestions (PYMK, Pages)",
                         vi ? "Ẩn Gợi ý cho bạn, Những người bạn có thể biết & Quick Promotion."
                             : "Hide Suggested for you, People You May Know, and promotions.",
                         FacebookPrefs.bool(activity, FacebookPrefs.HIDE_SUGGESTIONS, FacebookPrefs.DEFAULT_HIDE_SUGGESTIONS),
-                        dark, true,
+                        dark, false,
                         checked -> FacebookPrefs.setBool(activity, FacebookPrefs.HIDE_SUGGESTIONS, checked)
                     );
+                    first = false;
 
                     FacebookUi.addSwitchRow(
                         card, activity,
@@ -222,7 +244,7 @@ public final class FacebookSettingsPage {
 
                     FacebookUi.addSwitchRow(
                         card, activity,
-                        vi ? "Ẩn khung Stories trên Bảng tin" : "Hide Stories on News Feed",
+                        vi ? "Ẩn khung Story trên Bảng tin" : "Hide Stories on News Feed",
                         vi ? "Ẩn các khối gợi ý Stories xuất hiện trong luồng Bảng tin."
                             : "Hide Stories shelves injected into the News Feed stream.",
                         FacebookPrefs.bool(activity, FacebookPrefs.HIDE_FEED_STORIES, FacebookPrefs.DEFAULT_HIDE_FEED_STORIES),
